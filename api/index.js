@@ -1,4 +1,2 @@
-const app = require('../src/app');
-
-// Vercel Serverless Function entry point
-module.exports = app;
+// Punto de entrada serverless de Vercel: toda ruta no estática llega a la app Express.
+module.exports = require('../src/app');

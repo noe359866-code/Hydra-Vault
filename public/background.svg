@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07130e"/>
+      <stop offset=".55" stop-color="#0c241b"/>
+      <stop offset="1" stop-color="#123a2a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".8" cy=".15" r=".8">
+      <stop offset="0" stop-color="#1fbf7c" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#1fbf7c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <rect width="1280" height="720" fill="url(#glow)"/>
+  <g stroke="#2f9d6f" stroke-opacity=".35" fill="none" stroke-width="2">
+    <path d="M-40 560 C 220 470, 380 640, 620 540 S 1020 380, 1340 470"/>
+    <path d="M-40 620 C 240 520, 400 700, 660 590 S 1040 430, 1340 520"/>
+  </g>
+  <text x="72" y="392" font-family="system-ui, sans-serif" font-weight="800" font-size="150" letter-spacing="-6" fill="#ffffff" fill-opacity=".08">HYDRA</text>
+  <text x="76" y="470" font-family="system-ui, sans-serif" font-weight="700" font-size="38" letter-spacing="10" fill="#8fe3b8" fill-opacity=".55">VAULT</text>
+</svg>

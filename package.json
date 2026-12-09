@@ -1,31 +1,38 @@
 {
   "name": "hydra-vault",
-  "version": "1.0.0",
-  "description": "Hydra Torrents - Stremio Addon & Admin Panel for Curated Asian Dramas, Anime & Rare Content with Layerbase PostgreSQL",
+  "version": "2.0.0",
+  "description": "Hydra Vault 2 - Addon de Stremio con panel de administración sobre Supabase (PostgreSQL): catálogos dinámicos, episodios, versiones y búsqueda.",
   "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js",
-    "test": "node test/test.js"
+    "dev": "node --watch server.js",
+    "test": "node test/test.js",
+    "test:sql": "node test/schema.test.js",
+    "migrate:layerbase": "node scripts/migrate-layerbase.js",
+    "check": "node scripts/check-config.js"
   },
   "keywords": [
     "stremio",
     "stremio-addon",
+    "supabase",
+    "postgresql",
     "torrents",
-    "viki",
-    "iqiyi",
     "dramas",
     "anime",
-    "layerbase",
-    "postgresql",
     "vercel"
   ],
   "author": "Hydra Team",
   "license": "MIT",
   "dependencies": {
     "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "pg": "^8.13.1",
+    "pg-mem": "^3.0.5"
   }
 }

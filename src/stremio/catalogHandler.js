@@ -1,116 +1,95 @@
-const db = require('../db');
-const scrapers = require('../scrapers');
-const { cleanShowName, posterFor, backgroundFor, createFallbackPoster } = require('../utils/titles');
-const { scrapId } = require('../scrapers/streams');
-const { normalizeTitle } = require('../scrapers/language');
-
-const SCRAPER_CATALOGS = {
-  hydra_torrent_movies: { type: 'movie' },
-  hydra_torrent_series: { type: 'series' },
-  hydra_torrent_anime: { type: 'anime' }
-};
-
-function parseExtra(req) {
-  let genre = req.query.genre || null;
-  let search = req.query.search || null;
-  let skip = req.query.skip ? parseInt(req.query.skip, 10) || 0 : 0;
-
-  if (req.params.extra) {
-    const params = new URLSearchParams(req.params.extra.replace(/\.json$/, ''));
-    if (params.get('genre')) genre = params.get('genre');
-    if (params.get('search')) search = params.get('search');
-    if (params.get('skip')) skip = parseInt(params.get('skip'), 10) || 0;
-  }
-  return { genre, search, skip };
-}
-
-/** Convierte resultados de scrapers en metas de Stremio agrupados por título. */
-function resultsToMetas(results, { skip = 0, limit = 50 } = {}) {
-  const seen = new Set();
-  const metas = [];
-
-  for (const result of results) {
-    if (!result.detailUrl) continue;
-    const name = cleanShowName(result.title, result.type === 'movie' ? 'movie' : 'series');
-    const key = normalizeTitle(name);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-
-    const id = scrapId(result.site, result.detailUrl);
-    const stremioType = result.type === 'anime' ? 'anime' : (result.type === 'movie' ? 'movie' : 'series');
-    const badges = [result.siteLabel, result.audio, result.quality !== 'N/D' ? result.quality : null, result.size]
-      .filter(Boolean).join(' • ');
-
-    metas.push({
-      id,
-      type: stremioType,
-      name,
-      genres: [result.siteLabel, result.audio || 'Español', result.quality !== 'N/D' ? result.quality : null].filter(Boolean),
-      poster: result.poster || createFallbackPoster(name, result.siteLabel || 'Web', result.quality),
-      posterShape: 'poster',
-      description: `${badges}\n🌐 Contenido de habla hispana encontrado en la web.`,
-      releaseInfo: result.year ? String(result.year) : undefined
-    });
-
-    if (metas.length >= skip + limit) break;
-  }
-
-  return metas.slice(skip, skip + limit);
-}
-
 /**
- * GET /catalog/:type/:id.json y GET /catalog/:type/:id/:extra.json
- * - Catálogos de la bóveda: un elemento por título guardado.
- * - Catálogos hydra_torrent_*: búsqueda EN VIVO en las webs torrent en español.
+ * GET /catalog/:type/:id.json y /catalog/:type/:id/:extra.json
+ *
+ * Cada elemento del catálogo es un TÍTULO (no una versión): Stremio agrupa así
+ * todos los episodios y versiones bajo una sola ficha.
  */
+
+const db = require('../db');
+const { cleanShowName, posterFor, backgroundFor, stremioType } = require('../lib/presentation');
+
+const CACHE = 'public, max-age=60, s-maxage=120, stale-while-revalidate=600';
+
+/** Lee genre/search/skip tanto de la query como del segmento `extra`. */
+function parseExtra(req) {
+  const params = new URLSearchParams();
+  if (req.params.extra) {
+    const raw = req.params.extra.replace(/\.json$/, '');
+    for (const pair of raw.split('&')) {
+      const [key, value] = pair.split('=');
+      if (key) params.set(decodeURIComponent(key), decodeURIComponent(value || ''));
+    }
+  }
+  for (const [key, value] of Object.entries(req.query || {})) {
+    if (typeof value === 'string' && !params.has(key)) params.set(key, value);
+  }
+  return {
+    genre: params.get('genre') || null,
+    search: params.get('search') || null,
+    skip: Math.max(parseInt(params.get('skip') || '0', 10) || 0, 0)
+  };
+}
+
+function genreList(row) {
+  const values = [
+    row.platform,
+    row.audio_lang,
+    row.quality,
+    ...(row.genres || [])
+  ].filter(Boolean);
+  return [...new Set(values)].slice(0, 6);
+}
+
+function toMeta(row) {
+  const title = cleanShowName(row.title, row.kind);
+  const parts = [
+    row.platform ? `Plataforma: ${row.platform}` : null,
+    row.year ? `Año: ${row.year}` : null,
+    row.quality ? `Calidad: ${row.quality}` : null,
+    row.audio_lang ? `Audio: ${row.audio_lang}` : null,
+    row.subtitles ? `Subtítulos: ${row.subtitles}` : null
+  ].filter(Boolean);
+
+  return {
+    id: row.group_key,
+    type: stremioType(row.kind),
+    name: title,
+    poster: posterFor(row, title),
+    posterShape: 'poster',
+    background: backgroundFor(row, title),
+    genres: genreList(row),
+    description: row.description || parts.join(' · '),
+    releaseInfo: row.year ? String(row.year) : undefined
+  };
+}
+
+/** GET /catalog/:type/:id/:extra */
 async function handleCatalogRequest(req, res) {
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
-  const { type, id } = req.params;
-  const catalogId = id.replace(/\.json$/, '');
+  res.setHeader('Cache-Control', CACHE);
+  const catalogId = String(req.params.id || '').replace(/\.json$/, '');
   const { genre, search, skip } = parseExtra(req);
 
   try {
-    // ------------------------------------------------------------------
-    // Catálogos en vivo (buscador de webs torrent)
-    // ------------------------------------------------------------------
-    if (SCRAPER_CATALOGS[catalogId]) {
-      const wantedType = SCRAPER_CATALOGS[catalogId].type;
-      let results = [];
-      if (search && search.trim()) {
-        ({ results } = await scrapers.searchAll({ query: search.trim(), type: wantedType }));
-      } else {
-        results = await scrapers.latestAll({});
-        results = results.filter(result => !result.type || result.type === wantedType);
-      }
-      return res.json({ metas: resultsToMetas(results, { skip, limit: 50 }) });
+    const catalog = await db.getCatalog(catalogId);
+    if (!catalog || catalog.enabled === false) {
+      return res.json({ metas: [] });
     }
 
-    // ------------------------------------------------------------------
-    // Catálogos de la bóveda (comportamiento original)
-    // ------------------------------------------------------------------
-    const rows = await db.getCatalogItems({ catalogId, type, genre, search, skip, limit: 50 });
-
-    const metas = rows.map(item => {
-      const name = cleanShowName(item.title, item.type);
-      const genres = [item.source_platform, item.audio_lang, item.subtitles && `Subs: ${item.subtitles}`, item.quality].filter(Boolean);
-      return {
-        id: item.group_key || db.groupKey(item),
-        type: item.type === 'drama' ? 'series' : item.type,
-        name,
-        genres,
-        poster: posterFor(item, name),
-        posterShape: 'poster',
-        description: `${item.source_platform || 'Hydra'} • ${item.quality || '1080p'} • Audio: ${item.audio_lang || 'Multi'} • Subs: ${item.subtitles || 'Multi'}`
-      };
+    const { rows } = await db.listCatalogItems({
+      catalog,
+      genre,
+      search: search && search.trim() ? search.trim() : null,
+      skip,
+      limit: 40
     });
 
-    return res.json({ metas });
-  } catch (err) {
-    console.error('Error handling catalog request:', err.message);
+    // El ID publicado es el group_key real de la base (tt…, kitsu:…, tmdb:…, hv:…),
+    // y /meta responde a ese mismo ID.
+    return res.json({ metas: rows.map(toMeta) });
+  } catch (error) {
+    console.error('Catálogo:', error.message);
     return res.json({ metas: [] });
   }
 }
 
-module.exports = {
-  handleCatalogRequest
-};
+module.exports = { handleCatalogRequest, parseExtra, toMeta };

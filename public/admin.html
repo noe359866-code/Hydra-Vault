@@ -3,376 +3,351 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f7f6">
+  <meta name="theme-color" content="#f4f7f5">
   <meta name="robots" content="noindex, nofollow">
-  <title>Administración — Hydra Vault</title>
+  <title>Administración — Hydra Vault 2</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css?v=6">
-  <script src="/admin.js?v=6" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=2">
+  <script src="/admin.js?v=2" defer></script>
 </head>
-<body class="admin-page">
-  <div class="site-shell admin-shell">
-    <header class="site-header">
+<body>
+  <div class="shell">
+    <header class="topbar">
       <a class="brand" href="/" aria-label="Hydra Vault, inicio">
-        <img class="brand-mark" src="/favicon.svg" alt="" width="34" height="34">
-        <span class="brand-name">Hydra <span>Vault</span></span>
+        <img src="/favicon.svg" alt="" width="34" height="34">
+        <strong>Hydra <span>Vault</span> 2</strong>
       </a>
-      <a class="header-link" href="/">Ver add-on</a>
+      <nav class="topnav">
+        <a href="/">Ver addon</a>
+        <a href="/manifest.json">Manifiesto</a>
+      </nav>
     </header>
 
     <main class="admin-main">
-      <div class="page-intro">
+      <div class="intro">
         <p class="eyebrow">Panel privado</p>
-        <h1>Agregar contenido</h1>
-        <p>Pega el enlace: título, calidad, audio, temporada y episodio se rellenan solos.</p>
+        <h1>Administración</h1>
+        <p>Guarda versiones, gestiona lo que ya existe y decide qué catálogos ve Stremio.</p>
       </div>
 
       <!-- Clave de administrador -->
-      <section class="key-bar" id="key-bar" aria-labelledby="key-title">
-        <div class="key-saved" id="key-saved" hidden>
-          <span class="key-dot" aria-hidden="true"></span>
-          <span id="key-title-saved"><strong>Clave de administrador</strong> guardada en este navegador</span>
-          <button type="button" class="link-button" id="change-secret">Cambiar</button>
-          <button type="button" class="link-button link-danger" id="forget-secret">Borrar clave</button>
+      <section class="panel" aria-labelledby="key-title">
+        <h2 id="key-title">Clave de administrador</h2>
+        <p class="sub">Se guarda en <code>localStorage</code> de este navegador y solo se envía al servidor en cada llamada a la API.</p>
+        <div class="key-state" id="key-saved" hidden>
+          <span class="dot" aria-hidden="true"></span>
+          <span>Clave guardada en este navegador</span>
+          <button type="button" class="linkbtn" id="key-change">Cambiar</button>
+          <button type="button" class="linkbtn danger" id="key-forget">Borrar</button>
         </div>
-        <div class="key-edit" id="key-edit">
-          <label id="key-title" for="admin-secret">Clave de administrador</label>
-          <div class="key-row">
-            <input id="admin-secret" type="password" autocomplete="off" placeholder="Pega aquí ADMIN_SECRET">
-            <button type="button" class="button button-secondary" id="save-secret">Guardar</button>
-          </div>
-          <small>Se guarda en <code>localStorage</code> de este navegador y solo se envía al guardar contenido. No la guardes en equipos compartidos.</small>
+        <div class="key-row" id="key-edit">
+          <input id="admin-secret" type="password" autocomplete="off" placeholder="Pega aquí ADMIN_SECRET">
+          <button type="button" class="btn ghost" id="key-save">Guardar</button>
         </div>
+        <p class="hint" id="key-status" style="margin-top:8px"></p>
       </section>
 
-      <form id="add-form" class="form-card" novalidate>
-        <!-- 1. Enlace -->
-        <div class="field">
-          <label for="magnet">Enlace magnet o URL <span>*</span></label>
-          <textarea id="magnet" rows="2" required spellcheck="false" placeholder="magnet:?xt=urn:btih:…  o  https://…"></textarea>
-          <p class="link-status" id="link-status" aria-live="polite"></p>
-        </div>
+      <div class="tabs" role="tablist" aria-label="Secciones del panel">
+        <button role="tab" id="tab-add" aria-controls="panel-add" aria-selected="true">Añadir</button>
+        <button role="tab" id="tab-data" aria-controls="panel-data" aria-selected="false">Datos</button>
+        <button role="tab" id="tab-catalogs" aria-controls="panel-catalogs" aria-selected="false">Catálogos</button>
+        <button role="tab" id="tab-status" aria-controls="panel-status" aria-selected="false">Estado</button>
+      </div>
 
-        <!-- 2. Tipo -->
-        <fieldset class="field type-field">
-          <legend>Tipo <span>*</span></legend>
-          <div class="segmented" role="radiogroup">
-            <label><input type="radio" name="type" value="drama" checked><span>Drama</span></label>
-            <label><input type="radio" name="type" value="anime"><span>Anime</span></label>
-            <label><input type="radio" name="type" value="series"><span>Serie</span></label>
-            <label><input type="radio" name="type" value="movie"><span>Película</span></label>
-          </div>
-        </fieldset>
+      <!-- ============================ AÑADIR ============================ -->
+      <section class="tabpanel" id="panel-add" role="tabpanel" aria-labelledby="tab-add">
+        <div class="panel">
+          <form id="add-form" class="form-stack" novalidate>
+            <div class="field">
+              <label for="magnet">Enlace magnet o URL <span class="req">*</span></label>
+              <textarea id="magnet" rows="2" spellcheck="false" placeholder="magnet:?xt=urn:btih:…  o  https://…"></textarea>
+              <p class="link-status" id="link-status" aria-live="polite"></p>
+            </div>
 
-        <!-- 3. Título -->
-        <div class="field">
-          <label for="title">Título <span>*</span></label>
-          <input id="title" type="text" maxlength="1000" required placeholder="Ej.: The Glory S01E03 1080p Viki Dual Latino">
-        </div>
+            <fieldset>
+              <legend>Tipo <span class="req">*</span></legend>
+              <div class="segmented" role="radiogroup" aria-label="Tipo de contenido">
+                <label><input type="radio" name="kind" value="drama" checked><span>Drama</span></label>
+                <label><input type="radio" name="kind" value="anime"><span>Anime</span></label>
+                <label><input type="radio" name="kind" value="series"><span>Serie</span></label>
+                <label><input type="radio" name="kind" value="movie"><span>Película</span></label>
+              </div>
+            </fieldset>
 
-        <!-- 4. Temporada / episodio / capítulo -->
-        <fieldset id="episode-fields" class="episode-box">
-          <legend id="episode-legend">Temporada y episodio</legend>
-          <div class="episode-grid">
-            <div class="field" id="season-wrap">
-              <label id="season-label" for="season">Temporada *</label>
-              <div class="stepper">
-                <button type="button" data-step="season" data-delta="-1" aria-label="Temporada anterior">−</button>
-                <input id="season" type="number" min="0" step="1" inputmode="numeric" placeholder="—">
-                <button type="button" data-step="season" data-delta="1" aria-label="Temporada siguiente">+</button>
+            <div class="field">
+              <label for="title">Título <span class="req">*</span></label>
+              <input id="title" type="text" maxlength="1000" placeholder="Ej.: The Glory S01E03 1080p Viki Dual Latino">
+            </div>
+
+            <fieldset class="box-soft" id="episode-box">
+              <legend id="episode-legend">Temporada y episodio</legend>
+              <div class="episode-grid">
+                <div class="field" id="season-wrap">
+                  <label for="season" id="season-label">Temporada *</label>
+                  <div class="stepper">
+                    <button type="button" data-step="season" data-delta="-1" aria-label="Temporada anterior">−</button>
+                    <input id="season" type="number" min="0" step="1" inputmode="numeric" placeholder="—">
+                    <button type="button" data-step="season" data-delta="1" aria-label="Temporada siguiente">+</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="episode" id="episode-label">Episodio *</label>
+                  <div class="stepper">
+                    <button type="button" data-step="episode" data-delta="-1" aria-label="Episodio anterior">−</button>
+                    <input id="episode" type="number" min="1" step="1" inputmode="numeric" placeholder="—">
+                    <button type="button" data-step="episode" data-delta="1" aria-label="Episodio siguiente">+</button>
+                  </div>
+                </div>
+                <div class="field episode-title-field">
+                  <label for="episode_title" id="episode-title-label">Título del episodio</label>
+                  <input id="episode_title" type="text" maxlength="300" placeholder="Opcional">
+                </div>
+              </div>
+              <label class="check-inline" style="margin-top:12px">
+                <input type="checkbox" id="is_pack"> Es un pack de temporada (sin episodio)
+              </label>
+              <p class="hint" id="episode-help"></p>
+              <p class="preview-chip" id="episode-preview" hidden></p>
+            </fieldset>
+
+            <fieldset class="box-soft" style="border-color:var(--line);background:#fafcfb">
+              <legend>¿Dónde aparece en Stremio?</legend>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="imdb_id">IMDb</label>
+                  <input id="imdb_id" type="text" maxlength="300" placeholder="tt1234567 o URL de IMDb">
+                </div>
+                <div class="field">
+                  <label for="tmdb_id">TMDb</label>
+                  <input id="tmdb_id" type="text" maxlength="300" placeholder="12345 o URL de TMDb">
+                </div>
+                <div class="field">
+                  <label for="kitsu_id">Kitsu <small>(anime)</small></label>
+                  <input id="kitsu_id" type="text" maxlength="300" placeholder="46474 o URL de Kitsu">
+                </div>
+                <div class="field">
+                  <label for="anilist_id">AniList <small>(anime)</small></label>
+                  <input id="anilist_id" type="text" maxlength="300" placeholder="154587 o URL de AniList">
+                </div>
+                <div class="field full">
+                  <label for="custom_id">ID personalizado</label>
+                  <input id="custom_id" type="text" maxlength="100" placeholder="viki-the-glory">
+                  <small>Úsalo si no hay IMDb/Kitsu/TMDb: agrupa todos los episodios del mismo título.</small>
+                </div>
+              </div>
+              <p class="hint" id="ids-hint" style="margin-top:10px"></p>
+            </fieldset>
+
+            <div class="grid-4">
+              <div class="field">
+                <label for="quality">Calidad</label>
+                <select id="quality">
+                  <option value="1080p">1080p</option>
+                  <option value="4K">4K</option>
+                  <option value="720p">720p</option>
+                  <option value="480p">480p</option>
+                  <option value="Remux">Remux</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="audio_lang">Audio</label>
+                <select id="audio_lang"></select>
+                <input id="audio_lang_custom" class="lang-custom" type="text" maxlength="50" placeholder="Escribe el audio" hidden>
+              </div>
+              <div class="field">
+                <label for="subtitles">Subtítulos</label>
+                <select id="subtitles"></select>
+                <input id="subtitles_custom" class="lang-custom" type="text" maxlength="50" placeholder="Escribe los subtítulos" hidden>
+              </div>
+              <div class="field">
+                <label for="platform">Plataforma</label>
+                <input id="platform" type="text" maxlength="50" list="platform-list" placeholder="Torrent">
+                <datalist id="platform-list">
+                  <option value="Torrent"></option>
+                  <option value="Viki"></option>
+                  <option value="iQiyi"></option>
+                  <option value="Netflix"></option>
+                  <option value="Prime Video"></option>
+                  <option value="Direct"></option>
+                  <option value="Europa"></option>
+                  <option value="América"></option>
+                </datalist>
               </div>
             </div>
-            <div class="field">
-              <label id="episode-label" for="episode">Episodio *</label>
-              <div class="stepper">
-                <button type="button" data-step="episode" data-delta="-1" aria-label="Episodio anterior">−</button>
-                <input id="episode" type="number" min="1" step="1" inputmode="numeric" placeholder="—">
-                <button type="button" data-step="episode" data-delta="1" aria-label="Episodio siguiente">+</button>
+
+            <details class="more">
+              <summary>Más opciones <span>año, tamaño, seeders, carátula, descripción, géneros</span></summary>
+              <div class="grid-4">
+                <div class="field">
+                  <label for="year">Año</label>
+                  <input id="year" type="number" min="1888" max="2100" step="1" placeholder="2024">
+                </div>
+                <div class="field">
+                  <label for="size">Tamaño</label>
+                  <input id="size" type="text" maxlength="20" placeholder="1.4 GB">
+                </div>
+                <div class="field">
+                  <label for="seeders">Seeders</label>
+                  <input id="seeders" type="number" min="0" step="1" value="0">
+                </div>
+                <div class="field">
+                  <label for="genres">Géneros</label>
+                  <input id="genres" type="text" maxlength="300" placeholder="Drama, Romance">
+                </div>
+                <div class="field full">
+                  <label for="poster_url">Carátula (URL)</label>
+                  <input id="poster_url" type="url" maxlength="1000" placeholder="https://… (opcional; si hay IMDb se usa la oficial)">
+                </div>
+                <div class="field full">
+                  <label for="description">Descripción</label>
+                  <textarea id="description" rows="3" maxlength="4000" style="font-family:inherit;font-size:14px" placeholder="Sinopsis breve (opcional)"></textarea>
+                </div>
+              </div>
+            </details>
+
+            <div class="form-actions">
+              <button type="submit" class="btn" id="submit-button">Guardar versión</button>
+              <p class="kbd-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> para guardar</p>
+            </div>
+            <p class="flash" id="form-status" role="status" aria-live="polite" hidden></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- ============================= DATOS ============================ -->
+      <section class="tabpanel" id="panel-data" role="tabpanel" aria-labelledby="tab-data" hidden>
+        <div class="panel">
+          <h2>Lo que hay guardado</h2>
+          <p class="sub">Busca, marca y elimina. Al borrar una versión desaparece de Stremio.</p>
+
+          <form class="filters" id="data-filters">
+            <input id="data-search" type="search" maxlength="200" spellcheck="false" placeholder="Buscar por título, ID o enlace…" aria-label="Buscar">
+            <select id="data-kind" aria-label="Filtrar por tipo">
+              <option value="">Todos los tipos</option>
+              <option value="drama">Drama</option>
+              <option value="anime">Anime</option>
+              <option value="series">Serie</option>
+              <option value="movie">Película</option>
+            </select>
+            <button type="submit" class="btn ghost">Buscar</button>
+            <button type="button" class="linkbtn" id="data-reload">Actualizar</button>
+          </form>
+
+          <div class="batch-bar">
+            <label><input type="checkbox" id="data-select-all"> Seleccionar todo</label>
+            <span class="count" id="data-count"></span>
+            <button type="button" class="btn danger" id="data-delete-selected" disabled>Eliminar seleccionados</button>
+          </div>
+
+          <p class="flash" id="data-status" role="status" aria-live="polite" hidden></p>
+          <ul class="rows" id="data-list"></ul>
+          <p class="empty" id="data-empty" hidden>No hay registros que coincidan.</p>
+
+          <div class="pager" id="data-pager" hidden>
+            <button type="button" class="btn ghost" id="data-prev">Anterior</button>
+            <span id="data-page-info"></span>
+            <button type="button" class="btn ghost" id="data-next">Siguiente</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================== CATÁLOGOS ========================== -->
+      <section class="tabpanel" id="panel-catalogs" role="tabpanel" aria-labelledby="tab-catalogs" hidden>
+        <div class="panel">
+          <h2>Catálogos publicados en Stremio</h2>
+          <p class="sub">Cambiar aquí el orden, el nombre o el estado cambia el manifiesto; Stremio lo verá al recargar el addon.</p>
+          <p class="flash" id="catalog-status" role="status" aria-live="polite" hidden></p>
+          <div id="catalog-list"></div>
+        </div>
+
+        <div class="panel">
+          <h2 id="catalog-form-title">Nuevo catálogo</h2>
+          <p class="sub">Los filtros son opcionales: si los dejas vacíos, el catálogo muestra todo el tipo elegido.</p>
+          <form id="catalog-form" class="form-stack" novalidate>
+            <div class="grid-3">
+              <div class="field">
+                <label for="cat-id">ID <span class="req">*</span></label>
+                <input id="cat-id" type="text" maxlength="40" placeholder="hv_clasicos">
+                <small>Minúsculas, números y guion bajo.</small>
+              </div>
+              <div class="field">
+                <label for="cat-name">Nombre <span class="req">*</span></label>
+                <input id="cat-name" type="text" maxlength="80" placeholder="Hydra · Clásicos">
+              </div>
+              <div class="field">
+                <label for="cat-kind">Tipo <span class="req">*</span></label>
+                <select id="cat-kind">
+                  <option value="movie">Películas</option>
+                  <option value="series">Series y dramas</option>
+                  <option value="anime">Anime</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cat-position">Posición</label>
+                <input id="cat-position" type="number" min="0" max="9999" step="1" value="100">
+              </div>
+              <div class="field">
+                <label for="cat-genres">Géneros (coma)</label>
+                <input id="cat-genres" type="text" maxlength="300" placeholder="Latino, 4K">
+              </div>
+              <div class="field">
+                <label for="cat-enabled">Estado</label>
+                <select id="cat-enabled">
+                  <option value="true">Activo</option>
+                  <option value="false">Oculto</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cat-platform">Filtro plataforma</label>
+                <input id="cat-platform" type="text" maxlength="50" placeholder="Viki">
+              </div>
+              <div class="field">
+                <label for="cat-audio">Filtro audio</label>
+                <input id="cat-audio" type="text" maxlength="50" placeholder="Latino">
+              </div>
+              <div class="field">
+                <label for="cat-quality">Filtro calidad</label>
+                <input id="cat-quality" type="text" maxlength="20" placeholder="4K">
+              </div>
+              <div class="field full">
+                <label for="cat-description">Descripción</label>
+                <input id="cat-description" type="text" maxlength="500" placeholder="Se muestra en el panel y en la vista previa">
               </div>
             </div>
-            <div class="field episode-title-field">
-              <label id="episode-title-label" for="episode_title">Título del episodio</label>
-              <input id="episode_title" type="text" maxlength="300" placeholder="Opcional">
+            <div class="form-actions">
+              <button type="submit" class="btn" id="cat-submit">Crear catálogo</button>
+              <button type="button" class="btn ghost" id="cat-cancel" hidden>Cancelar edición</button>
             </div>
-          </div>
-          <p class="hint" id="episode-help"></p>
-          <p class="preview-chip" id="episode-preview" hidden></p>
-        </fieldset>
-
-        <!-- 5. Dónde aparece en Stremio -->
-        <fieldset class="ids-box">
-          <legend>¿Dónde aparece en Stremio?</legend>
-          <div class="field-grid">
-            <div class="field">
-              <label for="imdb_id">IMDb</label>
-              <input id="imdb_id" type="text" maxlength="300" placeholder="tt1234567 o URL de IMDb">
-            </div>
-            <div class="field">
-              <label for="kitsu_id">Kitsu <small class="inline-hint">(anime)</small></label>
-              <input id="kitsu_id" type="text" maxlength="300" placeholder="46474 o URL de Kitsu">
-            </div>
-          </div>
-          <p class="hint" id="ids-hint">Pega el ID o la URL de la ficha. Con IMDb aparece junto a la ficha oficial de Stremio, con póster real.</p>
-        </fieldset>
-
-        <!-- 6. Detalles rápidos -->
-        <div class="field-grid field-grid-4">
-          <div class="field">
-            <label for="quality">Calidad</label>
-            <select id="quality">
-              <option value="1080p">1080p</option>
-              <option value="4K">4K</option>
-              <option value="720p">720p</option>
-              <option value="480p">480p</option>
-              <option value="Remux">Remux</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="audio_lang">Audio</label>
-            <select id="audio_lang">
-              <optgroup label="Español">
-                <option value="Latino">Latino</option>
-                <option value="Castellano">Castellano</option>
-                <option value="Sub Español">Sub Español</option>
-                <option value="Dual Audio">Dual Audio</option>
-                <option value="VOSE">VOSE</option>
-                <option value="Latino / Castellano">Latino / Castellano</option>
-              </optgroup>
-              <optgroup label="Inglés">
-                <option value="Inglés">Inglés</option>
-                <option value="Inglés / Español">Inglés / Español</option>
-              </optgroup>
-              <optgroup label="Asiáticos">
-                <option value="Jap/Sub">Jap/Sub</option>
-                <option value="Coreano/Sub">Coreano/Sub</option>
-                <option value="Chino/Sub">Chino/Sub</option>
-                <option value="Mandarín">Mandarín</option>
-                <option value="Cantonés">Cantonés</option>
-                <option value="Tailandés/Sub">Tailandés/Sub</option>
-                <option value="Filipino/Sub">Filipino/Sub</option>
-                <option value="Hindi">Hindi</option>
-                <option value="Tamil">Tamil</option>
-                <option value="Telugu">Telugu</option>
-                <option value="Vietnamita">Vietnamita</option>
-                <option value="Indonesio">Indonesio</option>
-              </optgroup>
-              <optgroup label="Europa y otros">
-                <option value="Portugués">Portugués</option>
-                <option value="Portugués (Brasil)">Portugués (Brasil)</option>
-                <option value="Francés">Francés</option>
-                <option value="Italiano">Italiano</option>
-                <option value="Alemán">Alemán</option>
-                <option value="Ruso">Ruso</option>
-                <option value="Polaco">Polaco</option>
-                <option value="Ucraniano">Ucraniano</option>
-                <option value="Checo">Checo</option>
-                <option value="Húngaro">Húngaro</option>
-                <option value="Rumano">Rumano</option>
-                <option value="Neerlandés">Neerlandés</option>
-                <option value="Sueco">Sueco</option>
-                <option value="Danés">Danés</option>
-                <option value="Noruego">Noruego</option>
-                <option value="Finés">Finés</option>
-                <option value="Griego">Griego</option>
-                <option value="Turco">Turco</option>
-                <option value="Árabe">Árabe</option>
-                <option value="Hebreo">Hebreo</option>
-                <option value="Persa">Persa</option>
-              </optgroup>
-              <optgroup label="Otros">
-                <option value="Multi">Multi</option>
-                <option value="__otro__">Otro idioma…</option>
-              </optgroup>
-            </select>
-            <input id="audio_lang_custom" class="lang-custom" type="text" maxlength="50" placeholder="Escribe el idioma (ej.: Sueco / Inglés)" hidden>
-          </div>
-          <div class="field">
-            <label for="subtitles">Subtítulos</label>
-            <select id="subtitles">
-              <optgroup label="Español">
-                <option value="Español">Español</option>
-                <option value="Español (Latino)">Español (Latino)</option>
-                <option value="Español forzados">Español forzados</option>
-              </optgroup>
-              <optgroup label="Inglés">
-                <option value="Inglés">Inglés</option>
-                <option value="Inglés forzados">Inglés forzados</option>
-              </optgroup>
-              <optgroup label="Varios idiomas">
-                <option value="Español / Inglés">Español / Inglés</option>
-                <option value="Multi">Multi</option>
-                <option value="Multi (Esp/Eng)">Multi (Esp/Eng)</option>
-                <option value="Sin subtítulos">Sin subtítulos</option>
-              </optgroup>
-              <optgroup label="Asiáticos">
-                <option value="Chino">Chino</option>
-                <option value="Chino tradicional">Chino tradicional</option>
-                <option value="Japonés">Japonés</option>
-                <option value="Coreano">Coreano</option>
-                <option value="Tailandés">Tailandés</option>
-                <option value="Vietnamita">Vietnamita</option>
-                <option value="Indonesio">Indonesio</option>
-                <option value="Hindi">Hindi</option>
-              </optgroup>
-              <optgroup label="Europa y otros">
-                <option value="Portugués">Portugués</option>
-                <option value="Portugués (Brasil)">Portugués (Brasil)</option>
-                <option value="Francés">Francés</option>
-                <option value="Italiano">Italiano</option>
-                <option value="Alemán">Alemán</option>
-                <option value="Ruso">Ruso</option>
-                <option value="Polaco">Polaco</option>
-                <option value="Ucraniano">Ucraniano</option>
-                <option value="Checo">Checo</option>
-                <option value="Húngaro">Húngaro</option>
-                <option value="Rumano">Rumano</option>
-                <option value="Neerlandés">Neerlandés</option>
-                <option value="Sueco">Sueco</option>
-                <option value="Danés">Danés</option>
-                <option value="Noruego">Noruego</option>
-                <option value="Finés">Finés</option>
-                <option value="Griego">Griego</option>
-                <option value="Turco">Turco</option>
-                <option value="Árabe">Árabe</option>
-                <option value="Hebreo">Hebreo</option>
-                <option value="Persa">Persa</option>
-              </optgroup>
-              <optgroup label="Otros">
-                <option value="__otro__">Otro idioma…</option>
-              </optgroup>
-            </select>
-            <input id="subtitles_custom" class="lang-custom" type="text" maxlength="50" placeholder="Escribe los subtítulos (ej.: Polaco / Español)" hidden>
-          </div>
-          <div class="field">
-            <label for="source_platform">Plataforma</label>
-            <select id="source_platform">
-              <option value="Torrent">Torrent</option>
-              <option value="Viki">Viki</option>
-              <option value="iQiyi">iQiyi</option>
-              <option value="Direct">Direct</option>
-              <option value="Europa">Europa</option>
-              <option value="América">América</option>
-            </select>
-          </div>
-        </div>
-
-        <details class="optional-fields" id="more-options">
-          <summary>Más opciones <span>TMDb, AniList, ID personalizado, tamaño, seeders</span></summary>
-          <div class="field-grid optional-grid">
-            <div class="field">
-              <label for="tmdb_id">TMDb ID</label>
-              <input id="tmdb_id" type="text" maxlength="300" placeholder="12345 o URL de TMDb">
-            </div>
-            <div class="field">
-              <label for="anilist_id">AniList ID</label>
-              <input id="anilist_id" type="text" maxlength="300" placeholder="154587 o URL de AniList">
-            </div>
-            <div class="field field-wide">
-              <label for="custom_id">ID personalizado (custom_id)</label>
-              <input id="custom_id" type="text" maxlength="100" placeholder="viki-the-glory">
-              <small>Úsalo cuando no hay IMDb/Kitsu: agrupa todos los episodios del mismo título. Sin “:”.</small>
-            </div>
-            <div class="field">
-              <label for="size">Tamaño</label>
-              <input id="size" type="text" maxlength="20" placeholder="1.4 GB">
-            </div>
-            <div class="field">
-              <label for="seeders">Seeders</label>
-              <input id="seeders" type="number" min="0" step="1" value="10">
-            </div>
-          </div>
-        </details>
-
-        <div class="form-actions">
-          <button id="submit-button" type="submit" class="button button-submit">Guardar</button>
-          <p class="shortcut-hint">Atajo: <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
-          <p id="form-status" class="form-status" role="status" aria-live="polite" hidden></p>
-        </div>
-      </form>
-
-      <!-- Buscador de webs torrent (contenido español: latino, castellano…) -->
-      <section class="data-panel scraper-panel" id="scraper-panel" aria-labelledby="scraper-title">
-        <div class="data-head">
-          <h2 id="scraper-title">🌐 Buscador de webs torrent</h2>
-          <p class="data-sub">
-            Busca UNA vez en DonTorrent, MejorTorrent, Pelispanda, EliteTorrent, SinSitio y LimeTorrent.
-            Solo aparece contenido de habla hispana (latino, castellano, español o subtitulado).
-          </p>
-        </div>
-
-        <form class="data-filters" id="scraper-filters">
-          <input id="scraper-query" type="search" maxlength="120" spellcheck="false"
-                 placeholder="Título a buscar en las webs… (ej.: Moana)" aria-label="Buscar en webs torrent">
-          <select id="scraper-type" aria-label="Filtrar por tipo">
-            <option value="">Todo</option>
-            <option value="movie">Películas</option>
-            <option value="series">Series</option>
-            <option value="anime">Anime</option>
-          </select>
-          <button type="submit" class="button button-secondary" id="scraper-search-button">Buscar</button>
-        </form>
-
-        <div class="scraper-sites" id="scraper-sites" aria-label="Sitios activos">
-          <label><input type="checkbox" value="dontorrent" checked> DonTorrent</label>
-          <label><input type="checkbox" value="mejortorrent" checked> MejorTorrent</label>
-          <label><input type="checkbox" value="pelispanda" checked> Pelispanda</label>
-          <label><input type="checkbox" value="elitetorrent" checked> EliteTorrent</label>
-          <label><input type="checkbox" value="sinsitio" checked> SinSitio</label>
-          <label><input type="checkbox" value="limetorrent" checked> LimeTorrent</label>
-        </div>
-
-        <p class="data-status" id="scraper-status" role="status" aria-live="polite" hidden></p>
-        <div class="scraper-results" id="scraper-results" hidden></div>
-        <p class="data-empty" id="scraper-empty" hidden>Sin resultados en las webs seleccionadas.</p>
-      </section>
-
-      <section class="recent" id="recent" hidden aria-labelledby="recent-title">
-        <div class="recent-head">
-          <h2 id="recent-title">Guardados recientes</h2>
-          <button type="button" class="link-button" id="clear-recent">Limpiar</button>
-        </div>
-        <ul id="recent-list"></ul>
-      </section>
-
-      <!-- Buscar, seleccionar y eliminar registros guardados -->
-      <section class="data-panel" id="data-panel" aria-labelledby="data-title">
-        <div class="data-head">
-          <h2 id="data-title">Tus datos</h2>
-          <p class="data-sub">Busca lo que quieras, márcalo con las casillas y elimínalo. Esto borra el registro del catálogo de Stremio.</p>
-        </div>
-
-        <form class="data-filters" id="data-filters">
-          <input id="data-search" type="search" maxlength="200" spellcheck="false" placeholder="Buscar por título, enlace o ID…" aria-label="Buscar registros">
-          <select id="data-type" aria-label="Filtrar por tipo">
-            <option value="">Todos los tipos</option>
-            <option value="drama">Drama</option>
-            <option value="anime">Anime</option>
-            <option value="series">Serie</option>
-            <option value="movie">Película</option>
-          </select>
-          <button type="submit" class="button button-secondary" id="data-search-button">Buscar</button>
-          <button type="button" class="link-button" id="data-reload">Actualizar</button>
-        </form>
-
-        <div class="data-actions">
-          <label class="data-select-all"><input type="checkbox" id="data-select-all"> Seleccionar todo</label>
-          <span class="data-count" id="data-count" aria-live="polite"></span>
-          <button type="button" class="button button-danger" id="data-delete-selected" disabled>Eliminar seleccionados</button>
-        </div>
-
-        <p class="data-status" id="data-status" role="status" aria-live="polite" hidden></p>
-
-        <ul class="data-list" id="data-list"></ul>
-        <p class="data-empty" id="data-empty" hidden>No hay registros que coincidan.</p>
-
-        <div class="data-pager" id="data-pager" hidden>
-          <button type="button" class="button button-secondary" id="data-prev">← Anterior</button>
-          <span id="data-page-info"></span>
-          <button type="button" class="button button-secondary" id="data-next">Siguiente →</button>
+            <p class="flash" id="cat-form-status" role="status" aria-live="polite" hidden></p>
+          </form>
         </div>
       </section>
 
-      <p class="admin-footnote">El panel es estático; solo se contacta al servidor cuando guardas o gestionas registros.</p>
+      <!-- ============================ ESTADO ============================ -->
+      <section class="tabpanel" id="panel-status" role="tabpanel" aria-labelledby="tab-status" hidden>
+        <div class="panel">
+          <h2>Estado de la bóveda</h2>
+          <p class="sub">Contadores y conexión con la base de datos.</p>
+          <div class="stat-grid" id="stats-grid">
+            <div class="stat"><strong>—</strong><span>Versiones</span></div>
+          </div>
+          <p class="flash" id="status-flash" role="status" aria-live="polite" hidden></p>
+          <p class="hint mono" id="status-mode" style="margin-top:12px"></p>
+          <div class="form-actions" style="margin-top:12px">
+            <button type="button" class="btn ghost" id="status-refresh">Actualizar</button>
+            <a class="btn ghost" href="/api/health" target="_blank" rel="noreferrer noopener">Ver /api/health</a>
+            <a class="btn ghost" href="/manifest.json" target="_blank" rel="noreferrer noopener">Ver manifiesto</a>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Atajos de Stremio</h2>
+          <p class="sub">Útiles para comprobar que los datos salen bien.</p>
+          <button type="button" class="btn ghost" id="open-catalog-test">Abrir un catálogo de prueba</button>
+          <p class="hint mono" id="test-url" style="margin-top:10px"></p>
+        </div>
+      </section>
+
+      <p class="footnote">Hydra Vault 2 · Supabase · los cambios se ven en Stremio al recargar el addon.</p>
     </main>
   </div>
 </body>

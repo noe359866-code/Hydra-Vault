@@ -1,147 +1,117 @@
+/**
+ * GET /meta/:type/:id.json
+ *
+ * Devuelve la ficha del título con la lista REAL de temporadas, episodios y
+ * capítulos que existen en la bóveda, para que Stremio pinte la serie completa.
+ */
+
 const db = require('../db');
-const { isEpisodicType, parseStremioId } = require('../utils/episodes');
-const { cleanShowName, posterFor, backgroundFor, createFallbackPoster } = require('../utils/titles');
-const scrapers = require('../scrapers');
-const { decodeScrapId } = require('../scrapers/streams');
+const { cleanShowName, posterFor, backgroundFor, stremioType } = require('../lib/presentation');
+const { isEpisodicKind } = require('../lib/ids');
 
-/** Meta para IDs del catálogo del buscador (hydra:scrap-<site>-<b64>). */
-async function metaFromScrapId(cleanId, res) {
-  const scrap = decodeScrapId(cleanId);
-  if (!scrap) return false;
+const CACHE = 'public, max-age=60, s-maxage=120, stale-while-revalidate=600';
 
-  const resolved = await scrapers.resolveResult(scrap.site, scrap.detailUrl).catch(() => []);
-  const first = resolved.find(item => item.title) || null;
-
-  if (!first) {
-    res.json({ meta: null });
+function groupRows(rows) {
+  const seen = new Set();
+  return rows.filter(row => {
+    if (seen.has(row.group_key)) return false;
+    seen.add(row.group_key);
     return true;
-  }
-
-  const isSeries = resolved.some(item => item.season !== null && item.season !== undefined) || /\/serie\//i.test(scrap.detailUrl);
-  const stremioType = isSeries ? 'series' : 'movie';
-  const name = cleanShowName(first.title, isSeries ? 'series' : 'movie');
-  const magnets = resolved.filter(item => item.magnet);
-
-  const meta = {
-    id: cleanId,
-    type: stremioType,
-    name,
-    genres: [first.siteLabel, first.audio || 'Español'].filter(Boolean),
-    poster: first.poster || createFallbackPoster(name, first.siteLabel || 'Web', first.quality),
-    posterShape: 'poster',
-    description: [
-      `🌐 ${first.siteLabel || scrap.site} • Contenido de habla hispana`,
-      first.quality && first.quality !== 'N/D' ? `Calidad: ${first.quality}` : null,
-      first.size ? `Tamaño: ${first.size}` : null,
-      `Audio: ${first.audio || 'Español'}`,
-      magnets.length ? `${magnets.length} versión(es) de torrent disponibles.` : 'Ficha encontrada en la web.'
-    ].filter(Boolean).join('\n'),
-    releaseInfo: first.year ? String(first.year) : undefined
-  };
-
-  res.json({ meta });
-  return true;
+  });
 }
 
-/**
- * Handles GET /meta/:type/:id.json requests
- */
+function buildVideos(rows, videoBase, request) {
+  const usesAbsolute = request.prefix === 'kitsu' || request.prefix === 'anilist' || request.absolute;
+  const seen = new Set();
+  const videos = [];
+
+  for (const row of rows) {
+    if (row.episode === null || row.episode === undefined) continue;
+    const episode = Number(row.episode);
+    const season = row.season === null || row.season === undefined ? 1 : Number(row.season);
+    if (!Number.isInteger(episode) || episode < 1) continue;
+
+    const videoId = usesAbsolute ? `${videoBase}:${episode}` : `${videoBase}:${season}:${episode}`;
+    if (seen.has(videoId)) continue;
+    seen.add(videoId);
+
+    const isAnime = row.kind === 'anime';
+    videos.push({
+      id: videoId,
+      title: row.episode_title || (isAnime ? `Capítulo ${episode}` : `Episodio ${episode}`),
+      season: usesAbsolute ? 1 : season,
+      episode,
+      released: new Date(row.created_at || Date.now()).toISOString(),
+      thumbnail: row.poster_url || undefined
+    });
+  }
+
+  videos.sort((a, b) => (a.season - b.season) || (a.episode - b.episode));
+
+  if (!videos.length) {
+    // Solo hay packs: un vídeo que devuelve el pack completo.
+    const pack = rows.find(row => row.is_pack || (row.season !== null && row.episode === null));
+    const season = pack && pack.season !== null ? Number(pack.season) : 1;
+    videos.push({
+      id: usesAbsolute ? `${videoBase}:1` : `${videoBase}:${season}:1`,
+      title: rows[0].title,
+      season,
+      episode: 1,
+      released: new Date(rows[0].created_at || Date.now()).toISOString()
+    });
+  }
+
+  return videos;
+}
+
 async function handleMetaRequest(req, res) {
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
-  const { type, id } = req.params;
-  const cleanId = id.replace(/\.json$/, '');
+  res.setHeader('Cache-Control', CACHE);
+  const cleanId = String(req.params.id || '').replace(/\.json$/, '');
 
   try {
-    // Fichas del catálogo del buscador de webs torrent.
-    if (cleanId.startsWith('hydra:scrap-')) {
-      await metaFromScrapId(cleanId, res);
-      return;
-    }
+    const { request, rows } = await db.findEntriesForId(cleanId);
+    if (!rows.length) return res.json({ meta: null });
 
-    const rows = await db.findStreamsForStremio({ type, id: cleanId });
+    const primary = groupRows(rows)[0];
+    // Stremio exige que meta.id sea exactamente el id que pidió: así la ficha y
+    // los vídeos funcionan tanto con tt…, tmdb:…, kitsu:… como con hv:custom.
+    const videoBase = cleanId;
+    const title = cleanShowName(primary.title, primary.kind);
+    const qualities = [...new Set(rows.map(row => row.quality).filter(Boolean))];
+    const audios = [...new Set(rows.map(row => row.audio_lang).filter(Boolean))];
+    const subtitles = [...new Set(rows.map(row => row.subtitles).filter(Boolean))];
 
-    if (!rows || rows.length === 0) {
-      return res.json({ meta: null });
-    }
-
-    const item = rows[0];
-    let stremioType = item.type;
-    if (stremioType === 'drama') stremioType = 'series';
-
-    const genres = [item.source_platform, item.quality, item.audio_lang].filter(Boolean);
-    const name = cleanShowName(item.title, item.type);
-    const qualities = [...new Set(rows.map(row => row.quality).filter(Boolean))].join(', ');
+    const description = [
+      primary.description,
+      `Plataforma: ${primary.platform || 'Torrent'}`,
+      qualities.length ? `Calidades: ${qualities.join(', ')}` : null,
+      audios.length ? `Audio: ${audios.slice(0, 5).join(', ')}` : null,
+      subtitles.length ? `Subtítulos: ${subtitles.slice(0, 5).join(', ')}` : null,
+      `${rows.length} ${rows.length === 1 ? 'versión disponible' : 'versiones disponibles'} en Hydra Vault.`
+    ].filter(Boolean).join('\n');
 
     const meta = {
       id: cleanId,
-      type: stremioType,
-      name,
-      genres,
-      poster: posterFor(item, name),
+      type: stremioType(primary.kind),
+      name: title,
+      poster: posterFor(primary, title),
       posterShape: 'poster',
-      background: backgroundFor(item),
-      description: [
-        `Plataforma: ${item.source_platform || 'Torrent'}`,
-        `Calidades: ${qualities || item.quality || '1080p'}`,
-        `Audio: ${item.audio_lang || 'Multi'} • Subtítulos: ${item.subtitles || 'Multi'}`
-      ].join('\n'),
-      releaseInfo: new Date(item.created_at || Date.now()).getFullYear().toString()
+      background: backgroundFor(primary, title),
+      logo: undefined,
+      genres: [...new Set([primary.platform, ...(primary.genres || [])].filter(Boolean))].slice(0, 6),
+      description,
+      releaseInfo: primary.year ? String(primary.year) : undefined
     };
 
-    // Lista real de temporadas / episodios / capítulos guardados.
-    if (isEpisodicType(item.type) || stremioType === 'series') {
-      const parsedId = parseStremioId(cleanId);
-      // Kitsu/AniList identifican cada temporada por separado: Stremio pide kitsu:ID:CAPÍTULO.
-      const usesAbsoluteEpisodes = ['kitsu', 'anilist', 'mal'].includes(parsedId.prefix);
-      const fallbackDate = item.created_at || new Date().toISOString();
-      const seen = new Set();
-      const videos = [];
-
-      for (const row of rows) {
-        if (row.episode === null || row.episode === undefined) continue;
-        const episode = Number(row.episode);
-        const season = row.season === null || row.season === undefined ? 1 : Number(row.season);
-        if (!Number.isInteger(episode) || episode < 1 || !Number.isInteger(season) || season < 0) continue;
-
-        const videoId = usesAbsoluteEpisodes ? `${cleanId}:${episode}` : `${cleanId}:${season}:${episode}`;
-        if (seen.has(videoId)) continue;
-        seen.add(videoId);
-
-        const isAnime = row.type === 'anime';
-        videos.push({
-          id: videoId,
-          title: row.episode_title || (isAnime ? `Capítulo ${episode}` : `Episodio ${episode}`),
-          season,
-          episode,
-          released: new Date(row.created_at || fallbackDate).toISOString()
-        });
-      }
-
-      videos.sort((a, b) => (a.season - b.season) || (a.episode - b.episode));
-
-      if (!videos.length) {
-        // Solo hay packs completos: un único vídeo que devuelve el pack.
-        const packSeason = rows.find(row => row.season !== null && row.season !== undefined);
-        const season = packSeason ? Number(packSeason.season) : 1;
-        videos.push({
-          id: usesAbsoluteEpisodes ? `${cleanId}:1` : `${cleanId}:${season}:1`,
-          title: item.title,
-          season,
-          episode: 1,
-          released: new Date(fallbackDate).toISOString()
-        });
-      }
-
-      meta.videos = videos;
+    if (isEpisodicKind(primary.kind)) {
+      meta.videos = buildVideos(rows, videoBase, request);
     }
 
     return res.json({ meta });
-  } catch (err) {
-    console.error('Error handling meta request:', err.message);
+  } catch (error) {
+    console.error('Meta:', error.message);
     return res.json({ meta: null });
   }
 }
 
-module.exports = {
-  handleMetaRequest
-};
+module.exports = { handleMetaRequest, buildVideos };
