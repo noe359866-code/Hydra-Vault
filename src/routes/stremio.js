@@ -5,24 +5,25 @@ const { handleStreamRequest } = require('../stremio/streamHandler');
 const { handleCatalogRequest } = require('../stremio/catalogHandler');
 const { handleMetaRequest } = require('../stremio/metaHandler');
 
-// Manifest Endpoint
-router.get('/manifest.json', (req, res) => {
+function baseUrlFrom(req) {
   const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
   const host = req.get('host') || 'localhost:7000';
-  const baseUrl = `${protocol}://${host}`;
+  return `${protocol}://${host}`;
+}
 
-  res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
-  res.json(getManifest(baseUrl));
+router.get('/manifest.json', async (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=86400');
+  try {
+    res.json(await getManifest(baseUrlFrom(req)));
+  } catch (error) {
+    console.error('Manifiesto:', error.message);
+    res.status(500).json({ error: error.message });
+  }
 });
 
-// Stream Endpoint
 router.get('/stream/:type/:id', handleStreamRequest);
-
-// Catalog Endpoints (standard and with extra parameters)
 router.get('/catalog/:type/:id', handleCatalogRequest);
 router.get('/catalog/:type/:id/:extra', handleCatalogRequest);
-
-// Meta Endpoint
 router.get('/meta/:type/:id', handleMetaRequest);
 
 module.exports = router;

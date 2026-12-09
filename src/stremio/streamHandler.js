@@ -1,59 +1,45 @@
-const db = require('../db');
-const { formatStremioStream } = require('../utils/magnet');
-const { streamsFromScrapers, enabled: scrapersEnabled } = require('../scrapers/streams');
-
 /**
- * Handles GET /stream/:type/:id.json requests
+ * GET /stream/:type/:id.json
+ *
+ * Solo devuelve lo que hay en la bóveda: el episodio exacto y, detrás, los packs
+ * que lo contienen. Nunca hace scraping ni peticiones a terceros.
  */
+
+const db = require('../db');
+const { toStremioStream } = require('../lib/links');
+
+const CACHE = 'public, max-age=60, s-maxage=120, stale-while-revalidate=600';
+
+function baseUrlFrom(req) {
+  const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+  const host = req.get('host') || '';
+  return host ? `${protocol}://${host}` : '';
+}
+
 async function handleStreamRequest(req, res) {
-  const { type, id } = req.params;
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
-  
-  // Clean id by stripping .json if present in the param
-  const cleanId = id.replace(/\.json$/, '');
-  
+  res.setHeader('Cache-Control', CACHE);
+  const cleanId = String(req.params.id || '').replace(/\.json$/, '');
+
   try {
-    const rows = await db.findStreamsForStremio({ type, id: cleanId });
+    const { rows } = await db.findEntriesForId(cleanId);
+    const baseUrl = baseUrlFrom(req);
+    const seen = new Set();
+    const streams = [];
 
-    let streams = (rows || []).map(formatStremioStream);
-
-    // Refuerzo con las webs torrent en español (búsqueda en vivo) cuando la
-    // bóveda no cubre el título o se pide un episodio sin versión propia.
-    if (scrapersEnabled()) {
-      const shouldScrape =
-        streams.length === 0 ||
-        /\d+:\d+$/.test(cleanId) || // petición de episodio concreto
-        cleanId.startsWith('hydra:scrap-');
-      if (shouldScrape) {
-        try {
-          const scraped = await streamsFromScrapers({ type, id: cleanId, dbRows: rows || [] });
-          if (scraped.length) {
-            const seen = new Set(streams.map(stream => stream.infoHash || stream.url || stream.externalUrl));
-            for (const stream of scraped) {
-              const key = stream.infoHash || stream.url || stream.externalUrl;
-              if (key && !seen.has(key)) {
-                seen.add(key);
-                streams.push(stream);
-              }
-            }
-          }
-        } catch (err) {
-          console.error(`Scraper streams fallback failed for ${cleanId}:`, err.message);
-        }
-      }
-    }
-
-    if (!streams.length) {
-      return res.json({ streams: [] });
+    for (const row of rows) {
+      if (!row.magnet) continue;
+      const stream = toStremioStream(row, baseUrl);
+      const key = stream.infoHash || stream.url;
+      if (!key || seen.has(key + (row.audio_lang || '') + (row.quality || ''))) continue;
+      seen.add(key + (row.audio_lang || '') + (row.quality || ''));
+      streams.push(stream);
     }
 
     return res.json({ streams });
-  } catch (err) {
-    console.error(`Error resolving streams for type=${type}, id=${cleanId}:`, err.message);
+  } catch (error) {
+    console.error('Stream:', error.message);
     return res.json({ streams: [] });
   }
 }
 
-module.exports = {
-  handleStreamRequest
-};
+module.exports = { handleStreamRequest };

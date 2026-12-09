@@ -3,79 +3,98 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f7f6">
-  <meta name="description" content="Hydra Torrents: contenido curado para Stremio.">
-  <title>Hydra Vault — Add-on para Stremio</title>
+  <meta name="theme-color" content="#f4f7f5">
+  <meta name="description" content="Hydra Vault 2 — addon de Stremio con bóveda propia sobre Supabase.">
+  <title>Hydra Vault 2 — Addon para Stremio</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body class="landing-page">
-  <div class="site-shell">
-    <header class="site-header">
-      <a class="brand" href="/" aria-label="Hydra Torrents, inicio">
-        <img class="brand-mark" src="/favicon.svg" alt="" width="36" height="36">
-        <span class="brand-name">Hydra <span>Vault</span></span>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Hydra Vault, inicio">
+        <img src="/favicon.svg" alt="" width="34" height="34">
+        <strong>Hydra <span>Vault</span> 2</strong>
       </a>
-      <a class="header-link" href="/admin">Administración</a>
+      <nav class="topnav">
+        <a href="/api/health">Estado</a>
+        <a href="/admin">Administración</a>
+      </nav>
     </header>
 
     <main>
-      <section class="landing-hero">
-        <p class="eyebrow">Add-on comunitario para Stremio</p>
-        <h1>Tu contenido curado, <span>sin complicaciones.</span></h1>
-        <p class="hero-copy">Dramas asiáticos, anime y películas difíciles de encontrar, reunidos en un catálogo sencillo para Stremio.</p>
-        <div class="hero-actions">
-          <a class="button" id="install-link" href="/manifest.json">Instalar en Stremio</a>
-          <button class="button button-secondary" id="copy-link" type="button">Copiar enlace</button>
+      <section class="hero">
+        <p class="eyebrow">Addon de Stremio · Supabase</p>
+        <h1>Tu bóveda, <span>en cualquier dispositivo.</span></h1>
+        <p class="copy">
+          Dramas asiáticos, anime, series y películas con todas sus versiones —audio latino,
+          castellano, subtítulos y calidad— organizadas en catálogos propios y servidas desde tu
+          proyecto de Supabase.
+        </p>
+        <div class="actions">
+          <a class="btn" id="install" href="/manifest.json">Instalar en Stremio</a>
+          <button class="btn ghost" id="copy" type="button">Copiar enlace</button>
         </div>
         <p class="manifest-label">Enlace del manifiesto</p>
         <code class="manifest-url" id="manifest-url">/manifest.json</code>
         <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="feature-list" aria-label="Contenido disponible">
-        <article class="feature-item">
-          <h2>Dramas asiáticos</h2>
-          <p>Selección de títulos de Viki, iQiyi y más.</p>
-        </article>
-        <article class="feature-item">
-          <h2>Anime</h2>
-          <p>Series y películas con distintas opciones de audio.</p>
-        </article>
-        <article class="feature-item">
-          <h2>Cine y rarezas</h2>
-          <p>Un espacio para obras difíciles de encontrar.</p>
-        </article>
-        <article class="feature-item">
-          <h2>🌐 Torrents en español</h2>
-          <p>Buscador en vivo en DonTorrent, MejorTorrent, Pelispanda, EliteTorrent, SinSitio y LimeTorrent: solo contenido latino y castellano.</p>
-        </article>
+      <section aria-label="Estado de la bóveda" style="padding-bottom:28px">
+        <div class="grid-cards" id="stats">
+          <article class="card"><p class="big" id="stat-titles">—</p><h2>Títulos</h2><p>Agrupados como fichas únicas.</p></article>
+          <article class="card"><p class="big" id="stat-versions">—</p><h2>Versiones</h2><p>Magnets y enlaces guardados.</p></article>
+          <article class="card"><p class="big" id="stat-catalogs">—</p><h2>Catálogos</h2><p>Publicados en Stremio.</p></article>
+          <article class="card"><p class="big" id="stat-mode">—</p><h2>Base de datos</h2><p id="stat-mode-detail">Comprobando…</p></article>
+        </div>
       </section>
+
+      <ol class="steps">
+        <li>Copia el enlace del manifiesto y pégalo en Stremio, o pulsa <strong>Instalar en Stremio</strong>.</li>
+        <li>Abre el panel de administración y guarda un magnet: título, temporada, episodio y calidad se rellenan solos.</li>
+        <li>Los catálogos aparecen al instante; añade o desactiva catálogos desde el panel sin volver a instalar.</li>
+      </ol>
     </main>
 
     <footer class="site-footer">
-      <span>Hydra Torrents</span>
-      <span>Ligero, sin librerías externas.</span>
+      <span>Hydra Vault 2 · datos en Supabase</span>
+      <span>Sin librerías externas en el navegador.</span>
     </footer>
   </div>
 
   <script>
     const manifestUrl = `${window.location.origin}/manifest.json`;
-    const installLink = document.getElementById('install-link');
-    const manifestLabel = document.getElementById('manifest-url');
+    document.getElementById('install').href = manifestUrl.replace(/^https?:\/\//, 'stremio://');
+    document.getElementById('manifest-url').textContent = manifestUrl;
+
     const copyStatus = document.getElementById('copy-status');
-
-    installLink.href = manifestUrl.replace(/^https?:\/\//, 'stremio://');
-    manifestLabel.textContent = manifestUrl;
-
-    document.getElementById('copy-link').addEventListener('click', async () => {
+    document.getElementById('copy').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(manifestUrl);
         copyStatus.textContent = 'Enlace copiado.';
-      } catch {
-        copyStatus.textContent = 'No se pudo copiar. Selecciona y copia el enlace.';
+      } catch (error) {
+        copyStatus.textContent = 'No se pudo copiar: selecciona el enlace y cópialo a mano.';
       }
     });
+
+    const fmt = (value) => (value === null || value === undefined ? '—' : Number(value).toLocaleString('es'));
+
+    fetch('/api/health', { headers: { Accept: 'application/json' } })
+      .then((response) => response.json())
+      .then((data) => {
+        const db = data.database || {};
+        document.getElementById('stat-versions').textContent = fmt(db.entries);
+        document.getElementById('stat-titles').textContent = fmt(db.titles ?? (db.entries ? db.entries : null));
+        document.getElementById('stat-catalogs').textContent = fmt(db.catalogs);
+        document.getElementById('stat-mode').textContent = db.mode === 'memory' ? 'Demo' : 'Supabase';
+        document.getElementById('stat-mode-detail').textContent = db.mode === 'memory'
+          ? 'Modo memoria: configura SUPABASE_URL en el servidor.'
+          : (db.error ? db.error : `Esquema v${db.schemaVersion ?? 2} · lectura ${db.canWrite ? 'y escritura' : 'solo'}`);
+      })
+      .catch(() => {
+        document.getElementById('stat-mode').textContent = '—';
+        document.getElementById('stat-mode-detail').textContent = 'No se pudo consultar el estado.';
+      });
   </script>
 </body>
 </html>
