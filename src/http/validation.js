@@ -1,11 +1,20 @@
 /**
- * Validación y normalización del cuerpo de POST /api/admin/add
- * (y reutilizado por PUT /api/admin/entry/:id).
+ * Validación y normalización del cuerpo de POST /api/admin/entries
+ * (y reutilizado por PATCH /api/admin/entry).
+ *
+ * Solo se aceptan enlaces MP4 o HLS.
  */
 
 const { ID_FIELDS, KINDS, normalizeExternalId, cleanText } = require('../lib/ids');
 const { normalizeEpisodeFields } = require('../lib/episodes');
-const { isValidLink } = require('../lib/links');
+const { parseLink } = require('../lib/links');
+
+class HttpError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
 
 function optionalText(value, field, maxLength, { required = false } = {}) {
   const text = cleanText(value);
@@ -15,13 +24,6 @@ function optionalText(value, field, maxLength, { required = false } = {}) {
   }
   if (text.length > maxLength) throw new HttpError(400, `El campo "${field}" no puede superar ${maxLength} caracteres.`);
   return text;
-}
-
-class HttpError extends Error {
-  constructor(statusCode, message) {
-    super(message);
-    this.statusCode = statusCode;
-  }
 }
 
 function parseGenres(value) {
@@ -43,13 +45,14 @@ function parseYear(value) {
   return year;
 }
 
-function parseSeeders(value) {
-  if (value === undefined || value === null || value === '') return 0;
-  const seeders = Number(value);
-  if (!Number.isInteger(seeders) || seeders < 0 || seeders > 2147483647) {
-    throw new HttpError(400, 'Los seeders deben ser un entero mayor o igual a cero.');
+function parseFormat(value) {
+  const format = cleanText(value);
+  if (!format) return null;
+  const lower = format.toLowerCase();
+  if (lower !== 'mp4' && lower !== 'hls') {
+    throw new HttpError(400, 'El formato debe ser MP4 o HLS (.m3u8).');
   }
-  return seeders;
+  return lower;
 }
 
 /**
@@ -68,9 +71,18 @@ function validateEntryInput(body, { requireType = true } = {}) {
   if (requireType && !kind) throw new HttpError(400, 'El campo "kind" es obligatorio.');
 
   const title = optionalText(body.title, 'title', 1000, { required: true });
-  const magnet = optionalText(body.magnet, 'magnet', 10000, { required: true });
-  if (!isValidLink(magnet)) {
-    throw new HttpError(400, 'El enlace debe ser un magnet (urn:btih), un hash de 40 caracteres o una URL http(s).');
+  const rawUrl = optionalText(body.url ?? body.magnet ?? body.link, 'url', 10000, { required: true });
+  const forcedFormat = parseFormat(body.format);
+  const link = parseLink(rawUrl, forcedFormat);
+
+  if (!link.valid) {
+    if (link.reason === 'unsupported') {
+      throw new HttpError(400, 'Solo se aceptan enlaces de vídeo MP4 o HLS (.m3u8). Los magnets, torrents, FTP y similares ya no están soportados.');
+    }
+    if (link.reason === 'format') {
+      throw new HttpError(400, `No se reconoce el formato del enlace${link.extension ? ` (.${link.extension})` : ''}. Usa una URL .mp4 o .m3u8, o indica el formato manualmente.`);
+    }
+    throw new HttpError(400, 'La URL debe empezar por http:// o https://.');
   }
 
   const type = kind ? kind.toLowerCase() : 'movie';
@@ -107,24 +119,23 @@ function validateEntryInput(body, { requireType = true } = {}) {
     episode: episodes.episode,
     episode_title: episodes.episode === null ? null : optionalText(body.episode_title, 'episode_title', 300),
     is_pack: episodes.isPack,
-    platform: optionalText(body.platform, 'platform', 50) || 'Torrent',
+    platform: optionalText(body.platform, 'platform', 50) || 'Hydra',
     poster_url: optionalText(body.poster_url, 'poster_url', 1000),
     background_url: optionalText(body.background_url, 'background_url', 1000),
     description: optionalText(body.description, 'description', 4000),
     genres: parseGenres(body.genres),
-    magnet,
+    url: link.url,
+    format: link.format,
     quality: optionalText(body.quality, 'quality', 20) || '1080p',
     audio_lang: optionalText(body.audio_lang, 'audio_lang', 50) || 'Multi',
     subtitles: optionalText(body.subtitles, 'subtitles', 50) || 'Multi',
     size: optionalText(body.size, 'size', 20) || 'N/D',
-    seeders: parseSeeders(body.seeders),
-    filename: optionalText(body.filename, 'filename', 500),
     source: optionalText(body.source, 'source', 40) || 'manual',
     notes: optionalText(body.notes, 'notes', 2000)
   };
 }
 
-/** Valida el cuerpo de un catálogo (POST/PUT /api/admin/catalogs). */
+/** Valida el cuerpo de un catálogo (POST/PATCH /api/admin/catalogs). */
 function validateCatalogInput(body, { partial = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new HttpError(400, 'El cuerpo debe ser un objeto JSON.');
@@ -155,6 +166,13 @@ function validateCatalogInput(body, { partial = false } = {}) {
   if (has('filter_audio')) out.filter_audio = optionalText(body.filter_audio, 'filter_audio', 50);
   if (has('filter_quality')) out.filter_quality = optionalText(body.filter_quality, 'filter_quality', 20);
   if (has('filter_genre')) out.filter_genre = optionalText(body.filter_genre, 'filter_genre', 50);
+  if (has('filter_format')) {
+    const format = cleanText(body.filter_format);
+    if (format && format !== 'mp4' && format !== 'hls') {
+      throw new HttpError(400, 'filter_format debe ser mp4 o hls.');
+    }
+    out.filter_format = format || null;
+  }
   if (has('genre_options')) out.genre_options = parseGenres(body.genre_options);
   if (has('position')) {
     const position = Number(body.position);
@@ -173,6 +191,6 @@ module.exports = {
   validateEntryInput,
   validateCatalogInput,
   parseGenres,
-  parseSeeders,
+  parseFormat,
   optionalText
 };

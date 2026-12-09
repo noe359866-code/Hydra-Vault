@@ -34,12 +34,12 @@ const config = {
   pageSize: Math.min(Math.max(int(process.env.PAGE_SIZE, 24), 1), 100),
 
   addon: {
-    id: process.env.ADDON_ID || 'community.hydra.vault2',
-    version: '2.0.0',
-    name: process.env.ADDON_NAME || 'Hydra Vault 2',
+    id: process.env.ADDON_ID || 'community.hydra.vault3',
+    version: '3.0.0',
+    name: process.env.ADDON_NAME || 'Hydra Vault 3',
     description:
-      'Tu bóveda compartida para Stremio: dramas asiáticos, anime, series y películas con varias versiones ' +
-      '(audio, subtítulos y calidad) servidas desde Supabase. Incluye buscador propio y panel de administración.',
+      'Tu bóveda para Stremio: dramas asiáticos, anime, series y películas desde enlaces MP4 y HLS (.m3u8), ' +
+      'con varias versiones (audio, subtítulos y calidad), catálogos propios y panel de administración.',
     contactEmail: process.env.ADDON_CONTACT || 'contact@hydratorrents.com',
     logo: '/favicon.svg'
   }

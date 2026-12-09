@@ -80,14 +80,16 @@ async function handleMetaRequest(req, res) {
     const qualities = [...new Set(rows.map(row => row.quality).filter(Boolean))];
     const audios = [...new Set(rows.map(row => row.audio_lang).filter(Boolean))];
     const subtitles = [...new Set(rows.map(row => row.subtitles).filter(Boolean))];
+    const formats = [...new Set(rows.map(row => (row.format === 'hls' ? 'HLS' : 'MP4'))) ];
 
     const description = [
       primary.description,
-      `Plataforma: ${primary.platform || 'Torrent'}`,
+      `Plataforma: ${primary.platform || 'Hydra'}`,
+      formats.length ? `Formato: ${formats.join(', ')}` : null,
       qualities.length ? `Calidades: ${qualities.join(', ')}` : null,
       audios.length ? `Audio: ${audios.slice(0, 5).join(', ')}` : null,
       subtitles.length ? `Subtítulos: ${subtitles.slice(0, 5).join(', ')}` : null,
-      `${rows.length} ${rows.length === 1 ? 'versión disponible' : 'versiones disponibles'} en Hydra Vault.`
+      `${rows.length} ${rows.length === 1 ? 'enlace disponible' : 'enlaces disponibles'} en Hydra Vault.`
     ].filter(Boolean).join('\n');
 
     const meta = {

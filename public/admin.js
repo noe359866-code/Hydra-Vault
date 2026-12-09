@@ -1,7 +1,7 @@
 'use strict';
 
 // ===========================================================================
-// Hydra Vault 2 · Panel de administración
+// Hydra Vault 3 · Panel de administración (solo MP4 y HLS)
 // Sin frameworks ni build: DOM directo y fetch contra /api/admin/*.
 // ===========================================================================
 
@@ -333,31 +333,52 @@ function formatBytes(bytes) {
   return `${parseFloat((num / 1024 ** i).toFixed(1))} ${units[i]}`;
 }
 
-function analyseLink(text) {
-  const value = text.trim();
+const HTTP_RE = /^https?:\/\/\S+$/i;
+const HLS_RE = /\.m3u8(\?|#|$)/i;
+const MP4_RE = /\.mp4(\?|#|$)/i;
+const HLS_HINT_RE = /[?&](?:format|type|ext)=m3u8\b/i;
+const MP4_HINT_RE = /[?&](?:format|type|ext)=mp4\b/i;
+const UNSUPPORTED_RE = /^(?:magnet:|ftp:|file:|rtmp:|rtsp:|data:|blob:)/i;
+
+function normaliseUrl(value) {
+  return String(value || '').trim().replace(/^<|>$/g, '').replace(/\s+/g, '');
+}
+
+/**
+ * Analiza el enlace pegado: solo MP4 y HLS.
+ * Devuelve { empty } | { valid:false, reason } | { valid:true, format, url, name }
+ */
+function analyseUrl(text, forcedFormat = null) {
+  const value = normaliseUrl(text);
   if (!value) return { empty: true };
-  if (/^https?:\/\/\S+$/i.test(value)) {
-    let name = '';
-    try {
-      name = decodeURIComponent(new URL(value).pathname.split('/').pop() || '').replace(/\.[a-z0-9]{2,4}$/i, '');
-    } catch (_) { /* URL inválida */ }
-    return { valid: true, kind: 'url', name };
+
+  if (UNSUPPORTED_RE.test(value)) return { valid: false, reason: 'unsupported', url: value };
+  if (!HTTP_RE.test(value)) return { valid: false, reason: 'url', url: value };
+
+  let name = '';
+  try {
+    const parsed = new URL(value);
+    const file = decodeURIComponent(parsed.pathname.split('/').pop() || '');
+    name = file.replace(/\.[a-z0-9]{2,5}$/i, '') || parsed.hostname;
+  } catch (_) { /* URL con caracteres raros: se ignora el nombre */ }
+
+  let format = null;
+  if (HLS_RE.test(value) || HLS_HINT_RE.test(value)) format = 'hls';
+  else if (MP4_RE.test(value) || MP4_HINT_RE.test(value)) format = 'mp4';
+  else if (forcedFormat === 'mp4' || forcedFormat === 'hls') format = forcedFormat;
+
+  if (!format) return { valid: false, reason: 'format', url: value, name };
+  return { valid: true, format, url: value, name };
+}
+
+function linkStatusMessage(info) {
+  if (info.reason === 'unsupported') {
+    return '✗ Solo se aceptan enlaces MP4 o HLS. Los magnets y torrents ya no están soportados.';
   }
-  if (/^[a-f0-9]{40}$/i.test(value)) return { valid: true, kind: 'hash', hash: value.toLowerCase(), name: '' };
-  if (/^magnet:\?/i.test(value)) {
-    const params = new URLSearchParams(value.slice(value.indexOf('?') + 1));
-    const xt = params.getAll('xt').find(item => /urn:btih:/i.test(item)) || '';
-    const match = xt.match(/urn:btih:([a-f0-9]{40}|[a-z2-7]{32})/i);
-    return {
-      valid: Boolean(match),
-      kind: 'magnet',
-      hash: match ? match[1] : '',
-      name: (params.get('dn') || '').replace(/[._+]+/g, ' ').trim(),
-      size: formatBytes(params.get('xl')),
-      trackers: params.getAll('tr').length
-    };
+  if (info.reason === 'format') {
+    return '✗ No se reconoce el formato: usa una URL .mp4 o .m3u8, o elige el formato a la derecha.';
   }
-  return { valid: false };
+  return '✗ La URL debe empezar por http:// o https://.';
 }
 
 function detectEpisode(text, overwrite, allowSwitch = true) {
@@ -426,12 +447,14 @@ function detectDetails(text) {
   if (/\bviki\b/.test(t)) $('platform').value = 'Viki';
   else if (/iqiyi/.test(t)) $('platform').value = 'iQiyi';
   else if (/netflix/.test(t)) $('platform').value = 'Netflix';
+  else if (!valueOf('platform')) $('platform').value = 'Hydra';
 }
 
 function handleLinkInput() {
-  const info = analyseLink($('magnet').value);
+  const forced = $('format').value || null;
+  const info = analyseUrl($('url').value, forced);
   const status = $('link-status');
-  $('magnet').removeAttribute('aria-invalid');
+  $('url').removeAttribute('aria-invalid');
 
   if (info.empty) {
     status.textContent = '';
@@ -439,34 +462,27 @@ function handleLinkInput() {
     return;
   }
   if (!info.valid) {
-    status.textContent = '✗ No parece un magnet válido (falta xt=urn:btih:…), ni un hash de 40 caracteres, ni una URL http(s).';
+    status.textContent = linkStatusMessage(info);
     status.dataset.kind = 'error';
     return;
   }
 
-  const parts = [];
-  if (info.kind === 'magnet') parts.push(`✓ Magnet válido · ${info.hash.slice(0, 8)}…`);
-  if (info.kind === 'hash') parts.push('✓ Hash válido');
-  if (info.kind === 'url') parts.push('✓ Enlace directo');
-  if (info.size) parts.push(info.size);
-  if (info.kind === 'magnet') parts.push(`${info.trackers} tracker${info.trackers === 1 ? '' : 's'}`);
-  status.textContent = parts.join(' · ');
+  const label = info.format === 'hls' ? 'HLS (.m3u8)' : 'MP4';
+  status.textContent = `✓ Enlace ${label} válido${info.name ? ` · ${info.name}` : ''}`;
   status.dataset.kind = 'ok';
 
+  // Refleja el formato detectado en el selector.
+  if (!$('format').value) $('format').dataset.auto = info.format;
   if (info.name && (!valueOf('title') || $('title').dataset.auto === '1')) {
-    $('title').value = info.name;
+    $('title').value = info.name.replace(/[-_.+]+/g, ' ');
     $('title').dataset.auto = '1';
   }
-  if (info.size && (!valueOf('size') || $('size').dataset.auto === '1')) {
-    $('size').value = info.size;
-    $('size').dataset.auto = '1';
-  }
-  const source = info.name || valueOf('title');
-  detectDetails(source);
-  detectEpisode(source, true);
+  detectDetails(info.name || valueOf('title'));
+  detectEpisode(info.name || valueOf('title'), true);
 }
 
-$('magnet').addEventListener('input', handleLinkInput);
+$('url').addEventListener('input', handleLinkInput);
+$('format').addEventListener('change', handleLinkInput);
 $('title').addEventListener('input', () => {
   $('title').dataset.auto = '0';
   $('title').removeAttribute('aria-invalid');
@@ -534,7 +550,7 @@ function loadPrefs() {
   if (prefs.quality) setSelect('quality', prefs.quality);
   if (prefs.audio) setLangField('audio_lang', prefs.audio);
   if (prefs.subtitles) setLangField('subtitles', prefs.subtitles);
-  if (prefs.platform) $('platform').value = prefs.platform;
+  $('platform').value = prefs.platform || 'Hydra';
 }
 
 function savePrefs(payload) {
@@ -578,16 +594,16 @@ function buildPayload() {
     episode: rules && !isPack && valueOf('episode') !== '' ? Number(valueOf('episode')) : null,
     episode_title: rules && !isPack ? (valueOf('episode_title') || null) : null,
     is_pack: Boolean(rules && isPack),
-    platform: valueOf('platform') || 'Torrent',
+    platform: valueOf('platform') || 'Hydra',
     poster_url: valueOf('poster_url') || null,
     description: valueOf('description') || null,
     genres: valueOf('genres'),
-    magnet: valueOf('magnet'),
+    url: valueOf('url'),
+    format: $('format').value || undefined,
     quality: valueOf('quality'),
     audio_lang: currentLang('audio_lang'),
     subtitles: currentLang('subtitles'),
     size: valueOf('size') || 'N/D',
-    seeders: valueOf('seeders') === '' ? 0 : Number(valueOf('seeders')),
     source: 'panel'
   };
 }
@@ -597,8 +613,9 @@ form.addEventListener('submit', async (event) => {
   $('form-status').hidden = true;
 
   if (!secretInput.value.trim()) return invalid(secretInput, 'Introduce ADMIN_SECRET para guardar.');
-  const link = analyseLink($('magnet').value);
-  if (link.empty || !link.valid) return invalid($('magnet'), 'Pega un enlace magnet, hash o URL válido.');
+  const link = analyseUrl($('url').value, $('format').value || null);
+  if (link.empty) return invalid($('url'), 'Pega el enlace de vídeo (MP4 o HLS).');
+  if (!link.valid) return invalid($('url'), linkStatusMessage(link).replace('✗ ', ''));
   if (!valueOf('title')) return invalid($('title'), 'Escribe un título.');
 
   if (valueOf('audio_lang') === CUSTOM && !valueOf('audio_lang_custom')) {
@@ -634,7 +651,7 @@ form.addEventListener('submit', async (event) => {
     // Preparado para el siguiente episodio: se limpian enlace y título, no los IDs.
     $('title').value = '';
     $('title').dataset.auto = '1';
-    $('magnet').value = '';
+    $('url').value = '';
     $('episode_title').value = '';
     $('size').value = '';
     $('link-status').textContent = '';
@@ -651,7 +668,7 @@ form.addEventListener('submit', async (event) => {
     if (isPack) message += ' Pack de temporada guardado.';
     updatePreview();
     flash($('form-status'), message);
-    $('magnet').focus();
+    $('url').focus();
   } catch (error) {
     flash($('form-status'), error.message, true);
   } finally {
@@ -719,8 +736,8 @@ function renderData() {
     const meta = document.createElement('span');
     meta.className = 'row-meta';
     meta.textContent = [
-      rowLabel(item), item.platform, item.quality, item.audio_lang, item.subtitles,
-      item.size, item.seeders ? `${item.seeders} seeds` : '', formatDate(item.created_at)
+      rowLabel(item), item.platform, (item.format || 'mp4').toUpperCase(), item.quality,
+      item.audio_lang, item.subtitles, item.size, formatDate(item.created_at)
     ].filter(Boolean).join(' · ');
     body.append(title, meta);
 
@@ -821,6 +838,7 @@ function catalogFieldValues(catalog) {
   $('cat-platform').value = catalog.filter_platform || '';
   $('cat-audio').value = catalog.filter_audio || '';
   $('cat-quality').value = catalog.filter_quality || '';
+  $('cat-format').value = catalog.filter_format || '';
   $('cat-description').value = catalog.description || '';
 }
 
@@ -864,7 +882,8 @@ function renderCatalogs(catalogs) {
       catalog.id, catalog.kind, `posición ${catalog.position}`,
       catalog.filter_platform ? `plataforma: ${catalog.filter_platform}` : '',
       catalog.filter_audio ? `audio: ${catalog.filter_audio}` : '',
-      catalog.filter_quality ? `calidad: ${catalog.filter_quality}` : ''
+      catalog.filter_quality ? `calidad: ${catalog.filter_quality}` : '',
+      catalog.filter_format ? `formato: ${catalog.filter_format.toUpperCase()}` : ''
     ].filter(Boolean).join(' · ');
     info.append(title, small);
 
@@ -947,6 +966,7 @@ $('catalog-form').addEventListener('submit', async (event) => {
     filter_platform: valueOf('cat-platform') || null,
     filter_audio: valueOf('cat-audio') || null,
     filter_quality: valueOf('cat-quality') || null,
+    filter_format: $('cat-format').value || null,
     description: valueOf('cat-description') || null
   };
 
@@ -987,8 +1007,11 @@ async function loadStats() {
     const result = await api('/api/admin/stats');
     const stats = result.data;
     const grid = $('stats-grid');
+    const formats = stats.byFormat || {};
     const cards = [
-      ['Versiones', stats.entries],
+      ['Enlaces', stats.entries],
+      ['MP4', formats.mp4 || 0],
+      ['HLS', formats.hls || 0],
       ['Películas', stats.byKind.movie || 0],
       ['Series', stats.byKind.series || 0],
       ['Dramas', stats.byKind.drama || 0],

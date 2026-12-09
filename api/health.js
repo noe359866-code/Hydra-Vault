@@ -19,6 +19,7 @@ module.exports = async (req, res) => {
     ok: true,
     addon: { id: config.addon.id, version: config.addon.version, name: config.addon.name },
     database: { mode: db.mode, canWrite: db.canWrite },
+    formats: ['mp4', 'hls'],
     adminSecretConfigured: Boolean(config.adminSecret),
     now: new Date().toISOString()
   };

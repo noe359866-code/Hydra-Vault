@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f7f5">
-  <meta name="description" content="Hydra Vault 2 — addon de Stremio con bóveda propia sobre Supabase.">
-  <title>Hydra Vault 2 — Addon para Stremio</title>
+  <meta name="description" content="Hydra Vault 3 — addon de Stremio con bóveda propia de enlaces MP4 y HLS sobre Supabase.">
+  <title>Hydra Vault 3 — Addon para Stremio</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -14,7 +14,7 @@
     <header class="topbar">
       <a class="brand" href="/" aria-label="Hydra Vault, inicio">
         <img src="/favicon.svg" alt="" width="34" height="34">
-        <strong>Hydra <span>Vault</span> 2</strong>
+        <strong>Hydra <span>Vault</span> 3</strong>
       </a>
       <nav class="topnav">
         <a href="/api/health">Estado</a>
@@ -24,11 +24,12 @@
 
     <main>
       <section class="hero">
-        <p class="eyebrow">Addon de Stremio · Supabase</p>
+        <p class="eyebrow">Addon de Stremio · MP4 y HLS · Supabase</p>
         <h1>Tu bóveda, <span>en cualquier dispositivo.</span></h1>
         <p class="copy">
           Dramas asiáticos, anime, series y películas con todas sus versiones —audio latino,
-          castellano, subtítulos y calidad— organizadas en catálogos propios y servidas desde tu
+          castellano, subtítulos y calidad— a partir de enlaces de vídeo <strong>MP4</strong> y
+          <strong>HLS</strong> (.m3u8), organizados en catálogos propios y servidos desde tu
           proyecto de Supabase.
         </p>
         <div class="actions">
@@ -43,7 +44,7 @@
       <section aria-label="Estado de la bóveda" style="padding-bottom:28px">
         <div class="grid-cards" id="stats">
           <article class="card"><p class="big" id="stat-titles">—</p><h2>Títulos</h2><p>Agrupados como fichas únicas.</p></article>
-          <article class="card"><p class="big" id="stat-versions">—</p><h2>Versiones</h2><p>Magnets y enlaces guardados.</p></article>
+          <article class="card"><p class="big" id="stat-versions">—</p><h2>Enlaces</h2><p>MP4 y HLS guardados.</p></article>
           <article class="card"><p class="big" id="stat-catalogs">—</p><h2>Catálogos</h2><p>Publicados en Stremio.</p></article>
           <article class="card"><p class="big" id="stat-mode">—</p><h2>Base de datos</h2><p id="stat-mode-detail">Comprobando…</p></article>
         </div>
@@ -51,13 +52,13 @@
 
       <ol class="steps">
         <li>Copia el enlace del manifiesto y pégalo en Stremio, o pulsa <strong>Instalar en Stremio</strong>.</li>
-        <li>Abre el panel de administración y guarda un magnet: título, temporada, episodio y calidad se rellenan solos.</li>
+        <li>Abre el panel de administración y pega un enlace MP4 o HLS: título, temporada, episodio y calidad se rellenan solos.</li>
         <li>Los catálogos aparecen al instante; añade o desactiva catálogos desde el panel sin volver a instalar.</li>
       </ol>
     </main>
 
     <footer class="site-footer">
-      <span>Hydra Vault 2 · datos en Supabase</span>
+      <span>Hydra Vault 3 · MP4 + HLS · datos en Supabase</span>
       <span>Sin librerías externas en el navegador.</span>
     </footer>
   </div>
@@ -89,7 +90,7 @@
         document.getElementById('stat-mode').textContent = db.mode === 'memory' ? 'Demo' : 'Supabase';
         document.getElementById('stat-mode-detail').textContent = db.mode === 'memory'
           ? 'Modo memoria: configura SUPABASE_URL en el servidor.'
-          : (db.error ? db.error : `Esquema v${db.schemaVersion ?? 2} · lectura ${db.canWrite ? 'y escritura' : 'solo'}`);
+          : (db.error ? db.error : `Esquema v${db.schemaVersion ?? 3} · lectura ${db.canWrite ? 'y escritura' : 'solo'}`);
       })
       .catch(() => {
         document.getElementById('stat-mode').textContent = '—';

@@ -4,7 +4,7 @@
 const assert = require('assert');
 const { parseStremioId, normalizeExternalId, groupKeyFor } = require('../src/lib/ids');
 const { normalizeEpisodeFields, filterRowsForEpisode, formatEpisodeLabel, matchEpisode } = require('../src/lib/episodes');
-const { parseLink, base32ToHex, buildMagnet, toStremioStream } = require('../src/lib/links');
+const { parseLink, detectFormat, toStremioStream, formatLabel } = require('../src/lib/links');
 const { cleanShowName, stremioType } = require('../src/lib/presentation');
 const { validateEntryInput, validateCatalogInput, HttpError } = require('../src/http/validation');
 const { RestClient, RestError } = require('../src/lib/rest');
@@ -132,48 +132,80 @@ test('formatEpisodeLabel', () => {
   assert.strictEqual(formatEpisodeLabel({ kind: 'movie' }), null);
 });
 
-console.log('\n🧪 Unitarias · Enlaces');
+console.log('\n🧪 Unitarias · Enlaces MP4 y HLS');
 
-test('parseLink: magnet con nombre, tamaño y trackers', () => {
-  const link = 'magnet:?xt=urn:btih:' + 'a'.repeat(40) + '&dn=Dune+Parte+Dos&xl=4294967296&tr=udp://x:1';
-  const parsed = parseLink(link);
-  assert.strictEqual(parsed.valid, true);
-  assert.strictEqual(parsed.name, 'Dune Parte Dos');
-  assert.strictEqual(parsed.size, '4 GB');
-  assert.strictEqual(parsed.trackers, 1);
+test('parseLink: MP4 con query string', () => {
+  const link = parseLink('https://cdn.ejemplo.com/pelis/Dune.2024.1080p.mp4?token=abc');
+  assert.strictEqual(link.valid, true);
+  assert.strictEqual(link.format, 'mp4');
+  assert.strictEqual(link.name, 'Dune.2024.1080p');
 });
 
-test('parseLink: hash, URL y basura', () => {
-  assert.strictEqual(parseLink('b'.repeat(40)).kind, 'hash');
-  assert.strictEqual(parseLink('https://ejemplo.com/peli.mkv').kind, 'url');
-  assert.strictEqual(parseLink('ftp://nada').valid, false);
+test('parseLink: HLS .m3u8', () => {
+  const link = parseLink('https://cdn.ejemplo.com/live/canal/index.m3u8');
+  assert.strictEqual(link.format, 'hls');
+});
+
+test('parseLink: URL sin extensión usa el formato indicado', () => {
+  assert.strictEqual(parseLink('https://cdn.ejemplo.com/play/12345', 'hls').format, 'hls');
+  assert.strictEqual(parseLink('https://cdn.ejemplo.com/play/12345', 'mp4').format, 'mp4');
+  assert.strictEqual(parseLink('https://cdn.ejemplo.com/play/12345').valid, false);
+});
+
+test('parseLink: pistas en la query (?format=m3u8)', () => {
+  assert.strictEqual(detectFormat('https://cdn.ejemplo.com/v?id=9&format=m3u8'), 'hls');
+  assert.strictEqual(detectFormat('https://cdn.ejemplo.com/v?id=9&ext=mp4'), 'mp4');
+});
+
+test('parseLink: rechaza magnets, torrents y otros esquemas', () => {
+  for (const value of [
+    'magnet:?xt=urn:btih:' + 'a'.repeat(40),
+    'ftp://servidor/peli.mp4',
+    'file:///home/peli.mp4',
+    'rtmp://servidor/live'
+  ]) {
+    const parsed = parseLink(value);
+    assert.strictEqual(parsed.valid, false, value);
+    assert.strictEqual(parsed.reason, 'unsupported', value);
+  }
+});
+
+test('parseLink: rechaza enlaces que no son MP4 ni HLS', () => {
+  const parsed = parseLink('https://ejemplo.com/pagina.html');
+  assert.strictEqual(parsed.valid, false);
+  assert.strictEqual(parsed.reason, 'format');
+  assert.strictEqual(parseLink('ejemplo.com/peli.mp4').valid, false);
   assert.strictEqual(parseLink('').empty, true);
 });
 
-test('base32ToHex y buildMagnet', () => {
-  const hex = base32ToHex('MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U');
-  assert.match(hex, /^[a-f0-9]{40}$/);
-  const magnet = buildMagnet('c'.repeat(40), 'Peli 2024', ['udp://t:1']);
-  assert.match(magnet, /urn:btih:cccc/);
-  assert.match(magnet, /dn=Peli\+2024/);
+test('formatLabel', () => {
+  assert.strictEqual(formatLabel('mp4'), 'MP4');
+  assert.strictEqual(formatLabel('hls'), 'HLS');
 });
 
-test('toStremioStream: magnet con infoHash y videoSize', () => {
+test('toStremioStream: MP4 usa url directa y videoSize', () => {
   const stream = toStremioStream({
-    magnet: 'magnet:?xt=urn:btih:' + 'd'.repeat(40) + '&dn=Peli',
-    title: 'Peli 1080p Latino', platform: 'Torrent', quality: '1080p',
-    audio_lang: 'Latino', subtitles: 'Español', size: '2 GB', seeders: 12,
+    url: 'https://cdn.ejemplo.com/peli.mp4', format: 'mp4',
+    title: 'Peli 1080p Latino', platform: 'Hydra', quality: '1080p',
+    audio_lang: 'Latino', subtitles: 'Español', size: '2 GB',
     kind: 'movie', season: null, episode: null, group_key: 'tt1'
   });
-  assert.strictEqual(stream.infoHash, 'd'.repeat(40));
+  assert.strictEqual(stream.url, 'https://cdn.ejemplo.com/peli.mp4');
+  assert.strictEqual(stream.infoHash, undefined);
   assert.strictEqual(stream.behaviorHints.videoSize, 2 * 1024 ** 3);
-  assert.match(stream.name, /Torrent · 1080p/);
+  assert.strictEqual(stream.behaviorHints.notWebReady, true);
+  assert.strictEqual(stream.behaviorHints.proxyHeaders, undefined);
+  assert.match(stream.name, /Hydra · MP4 · 1080p/);
 });
 
-test('toStremioStream: URL directa usa url + notWebReady', () => {
-  const stream = toStremioStream({ url: 'https://x/y.mp4', magnet: 'https://x/y.mp4', title: 't', kind: 'movie', group_key: 'hv:1' });
-  assert.strictEqual(stream.url, 'https://x/y.mp4');
-  assert.strictEqual(stream.behaviorHints.notWebReady, true);
+test('toStremioStream: HLS añade proxyHeaders y su etiqueta', () => {
+  const stream = toStremioStream({
+    url: 'https://cdn.ejemplo.com/live/index.m3u8', format: 'hls',
+    title: 'Canal', kind: 'series', season: 1, episode: 2, group_key: 'hv:x'
+  });
+  assert.match(stream.name, /HLS/);
+  assert.strictEqual(stream.behaviorHints.proxyHeaders.request.Referer, 'https://cdn.ejemplo.com/live/index.m3u8');
+  assert.match(stream.behaviorHints.bingeGroup, /hls/);
 });
 
 console.log('\n🧪 Unitarias · Presentación y validación');
@@ -191,31 +223,45 @@ test('stremioType: drama → series', () => {
 
 test('validateEntryInput: entrada válida completa', () => {
   const input = validateEntryInput({
-    kind: 'series', title: 'Serie S01E02', magnet: 'magnet:?xt=urn:btih:' + 'e'.repeat(40),
-    imdb_id: 'tt1234567', season: 1, episode: 2, genres: 'Drama, Romance', seeders: '5', year: 2020
+    kind: 'series', title: 'Serie S01E02', url: 'https://cdn.ejemplo.com/serie/s01e02.mp4',
+    imdb_id: 'tt1234567', season: 1, episode: 2, genres: 'Drama, Romance', year: 2020
   });
   assert.strictEqual(input.kind, 'series');
   assert.strictEqual(input.imdb_id, 'tt1234567');
+  assert.strictEqual(input.format, 'mp4');
   assert.deepStrictEqual(input.genres, ['Drama', 'Romance']);
-  assert.strictEqual(input.seeders, 5);
   assert.strictEqual(input.is_pack, false);
+  assert.strictEqual(input.platform, 'Hydra');
+});
+
+test('validateEntryInput: HLS y formato forzado', () => {
+  const hls = validateEntryInput({ kind: 'movie', title: 'Live', url: 'https://x.tv/live/index.m3u8' });
+  assert.strictEqual(hls.format, 'hls');
+  const forced = validateEntryInput({ kind: 'movie', title: 'Ruta firmada', url: 'https://x.tv/v/123', format: 'hls' });
+  assert.strictEqual(forced.format, 'hls');
 });
 
 test('validateEntryInput: errores 400 con mensajes claros', () => {
   throwsHttp(() => validateEntryInput(null), 400, /objeto JSON/);
-  throwsHttp(() => validateEntryInput({ kind: 'peli', title: 'x', magnet: 'https://x' }), 400, /kind/);
-  throwsHttp(() => validateEntryInput({ kind: 'movie', magnet: 'https://x' }), 400, /title/);
-  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x', magnet: 'nada' }), 400, /magnet/);
-  throwsHttp(() => validateEntryInput({ kind: 'series', title: 'x', magnet: 'https://x', season: 1 }), 400, /temporada y episodio/);
-  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x', magnet: 'https://x', year: 1500 }), 400, /año/i);
+  throwsHttp(() => validateEntryInput({ kind: 'peli', title: 'x', url: 'https://x/a.mp4' }), 400, /kind/);
+  throwsHttp(() => validateEntryInput({ kind: 'movie', url: 'https://x/a.mp4' }), 400, /title/);
+  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x' }), 400, /url/);
+  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x', url: 'nada' }), 400, /http/);
+  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x', url: 'https://x/a.html' }), 400, /formato/);
+  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x', url: 'magnet:?xt=urn:btih:' + 'a'.repeat(40) }), 400, /MP4 o HLS/);
+  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x', url: 'https://x/a.mp4', format: 'mkv' }), 400, /MP4 o HLS/);
+  throwsHttp(() => validateEntryInput({ kind: 'series', title: 'x', url: 'https://x/a.mp4', season: 1 }), 400, /temporada y episodio/);
+  throwsHttp(() => validateEntryInput({ kind: 'movie', title: 'x', url: 'https://x/a.mp4', year: 1500 }), 400, /año/i);
 });
 
 test('validateCatalogInput: crea y actualiza parcial', () => {
-  const full = validateCatalogInput({ id: 'hv_test', name: 'Test', kind: 'movie', genre_options: 'a, b' });
+  const full = validateCatalogInput({ id: 'hv_test', name: 'Test', kind: 'movie', genre_options: 'a, b', filter_format: 'hls' });
   assert.deepStrictEqual(full.genre_options, ['a', 'b']);
+  assert.strictEqual(full.filter_format, 'hls');
   const partial = validateCatalogInput({ enabled: false }, { partial: true });
   assert.deepStrictEqual(partial, { enabled: false });
   throwsHttp(() => validateCatalogInput({ id: 'MAL ID', name: 'x', kind: 'movie' }), 400, /id del catálogo/);
+  throwsHttp(() => validateCatalogInput({ filter_format: 'mkv' }, { partial: true }), 400, /filter_format/);
 });
 
 console.log('\n🧪 Unitarias · Cliente REST');

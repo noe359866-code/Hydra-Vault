@@ -11,8 +11,8 @@ const { DEMO_ENTRIES, DEMO_CATALOGS } = require('./demo');
 const COLUMNS = [
   'imdb_id', 'tmdb_id', 'kitsu_id', 'anilist_id', 'custom_id', 'kind', 'title', 'original_title',
   'year', 'season', 'episode', 'episode_title', 'is_pack', 'platform', 'poster_url', 'background_url',
-  'description', 'genres', 'magnet', 'quality', 'audio_lang', 'subtitles', 'size', 'seeders',
-  'filename', 'source', 'notes'
+  'description', 'genres', 'url', 'format', 'quality', 'audio_lang', 'subtitles', 'size',
+  'source', 'notes'
 ];
 
 function sleep() {
@@ -26,7 +26,7 @@ function sanitizeText(search) {
 function matchesSearch(row, search) {
   if (!search) return true;
   const needle = sanitizeText(search);
-  return [row.title, row.original_title, row.episode_title, row.filename, row.custom_id, row.imdb_id]
+  return [row.title, row.original_title, row.episode_title, row.url, row.custom_id, row.imdb_id]
     .some(value => value && String(value).toLowerCase().includes(needle));
 }
 
@@ -76,13 +76,13 @@ class MemoryRepo {
     row.episode = episode;
     row.is_pack = isPack;
     row.title = String(input.title || '').trim();
-    row.magnet = String(input.magnet || '').trim();
-    row.platform = input.platform || 'Torrent';
+    row.url = String(input.url || input.magnet || '').trim();
+    row.format = input.format === 'hls' || /\.m3u8(\?|#|$)/i.test(row.url) ? 'hls' : 'mp4';
+    row.platform = input.platform || 'Hydra';
     row.quality = input.quality || '1080p';
     row.audio_lang = input.audio_lang || 'Multi';
     row.subtitles = input.subtitles || 'Multi';
     row.size = input.size || 'N/D';
-    row.seeders = Number.isInteger(input.seeders) ? input.seeders : Number(input.seeders) || 0;
     row.genres = Array.isArray(input.genres) ? input.genres : [];
     row.source = input.source || 'manual';
     row.group_key = groupKeyFor(row);
@@ -97,7 +97,7 @@ class MemoryRepo {
 
   findDuplicate(candidate) {
     return this.entries.find(row =>
-      row.magnet === candidate.magnet &&
+      row.url === candidate.url &&
       (row.season ?? null) === (candidate.season ?? null) &&
       (row.episode ?? null) === (candidate.episode ?? null) &&
       String(row.quality).toLowerCase() === String(candidate.quality).toLowerCase() &&
@@ -171,6 +171,7 @@ class MemoryRepo {
       if (catalog.filter_platform && row.platform !== catalog.filter_platform) return false;
       if (catalog.filter_audio && row.audio_lang !== catalog.filter_audio) return false;
       if (catalog.filter_quality && row.quality !== catalog.filter_quality) return false;
+      if (catalog.filter_format && row.format !== catalog.filter_format) return false;
       if (catalog.filter_genre && !(row.genres || []).includes(catalog.filter_genre)) return false;
       const selectedGenre = genre && genre !== 'All' ? genre : null;
       if (selectedGenre && !matchesGenre(row, selectedGenre)) return false;
@@ -220,12 +221,12 @@ class MemoryRepo {
     );
     const filtered = request.episode === null ? rows : filterRowsForEpisode(rows, request);
     const isEpisodeRow = row => row.episode !== null && row.episode !== undefined;
-    const bySeeders = (a, b) => (b.seeders || 0) - (a.seeders || 0);
+    const byDate = (a, b) => new Date(b.created_at) - new Date(a.created_at);
     return {
       request,
       rows: [
-        ...filtered.filter(isEpisodeRow).sort(bySeeders),
-        ...filtered.filter(row => !isEpisodeRow(row)).sort(bySeeders)
+        ...filtered.filter(isEpisodeRow).sort(byDate),
+        ...filtered.filter(row => !isEpisodeRow(row)).sort(byDate)
       ]
     };
   }
@@ -273,9 +274,13 @@ class MemoryRepo {
   async stats() {
     await sleep();
     const byKind = {};
-    for (const row of this.entries) byKind[row.kind] = (byKind[row.kind] || 0) + 1;
+    const byFormat = { mp4: 0, hls: 0 };
+    for (const row of this.entries) {
+      byKind[row.kind] = (byKind[row.kind] || 0) + 1;
+      byFormat[row.format === 'hls' ? 'hls' : 'mp4'] += 1;
+    }
     const groups = new Set(this.entries.map(row => row.group_key));
-    return { entries: this.entries.length, titles: groups.size, byKind, catalogs: this.catalogs.length };
+    return { entries: this.entries.length, titles: groups.size, byKind, byFormat, catalogs: this.catalogs.length };
   }
 }
 

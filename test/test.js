@@ -19,7 +19,8 @@ const { request } = require('./helpers');
 
 const PORT = 7099;
 const SECRET = { 'x-admin-secret': 'test-secret' };
-const MAGNET_NEW = 'magnet:?xt=urn:btih:' + 'f'.repeat(40) + '&dn=Nueva+Serie+S01E01';
+const URL_NEW = 'https://cdn.ejemplo.com/nueva-serie/s01e01.mp4';
+const HLS_NEW = 'https://cdn.ejemplo.com/nueva-serie/s01e01/index.m3u8';
 
 let server;
 let passed = 0;
@@ -46,11 +47,11 @@ async function run() {
   await test('manifest.json tiene id, recursos y catálogos', async () => {
     const res = await get('/manifest.json');
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.id, 'community.hydra.vault2');
+    assert.strictEqual(res.body.id, 'community.hydra.vault3');
     for (const name of ['catalog', 'meta', 'stream']) {
       assert(res.body.resources.some(resource => resource.name === name), `falta el recurso ${name}`);
     }
-    assert(res.body.catalogs.length >= 4);
+    assert(res.body.catalogs.length >= 5);
     assert(res.body.catalogs.every(catalog => catalog.id && catalog.type && Array.isArray(catalog.extra)));
     assert.match(res.body.logo, /^http:\/\/127\.0\.0\.1:7099\/favicon\.svg$/);
   });
@@ -111,24 +112,41 @@ async function run() {
     assert.strictEqual(res.body.meta, null);
   });
 
-  await test('stream de película devuelve todas las versiones', async () => {
+  await test('stream de película devuelve MP4 y HLS, sin infoHash', async () => {
     const res = await get('/stream/movie/tt15239678.json');
     assert.strictEqual(res.body.streams.length, 2);
-    assert(res.body.streams.every(stream => /^[a-f0-9]{40}$/.test(stream.infoHash)));
+    assert(res.body.streams.every(stream => !stream.infoHash && /^https:\/\//.test(stream.url)));
+    assert(res.body.streams.some(stream => /\.m3u8/.test(stream.url)));
+    assert(res.body.streams.some(stream => /\.mp4/.test(stream.url)));
     assert(res.body.streams.some(stream => /Castellano/.test(stream.title)));
     assert(res.body.streams.every(stream => stream.behaviorHints.videoSize > 0));
+    assert(res.body.streams.every(stream => stream.behaviorHints.notWebReady === true));
   });
 
   await test('stream de un episodio solo trae ese episodio', async () => {
     const res = await get('/stream/series/tt21344706:1:4.json');
     assert.strictEqual(res.body.streams.length, 1);
-    assert.match(res.body.streams[0].title, /Episodio 4|E04/);
+    assert.match(res.body.streams[0].title, /E04/);
+  });
+
+  await test('los streams de HLS llevan proxyHeaders', async () => {
+    const res = await get('/stream/series/tt0903747:5:15.json');
+    const hls = res.body.streams.find(stream => /\.m3u8/.test(stream.url));
+    assert(hls, 'no hay stream HLS');
+    assert.match(hls.name, /HLS/);
+    assert(hls.behaviorHints.proxyHeaders);
   });
 
   await test('stream de un episodio incluye también el pack de temporada', async () => {
     const res = await get('/stream/series/tt10850932:1:7.json');
     assert.strictEqual(res.body.streams.length, 1);
     assert.match(res.body.streams[0].title, /Pack|completa/);
+  });
+
+  await test('el catálogo hv_hls solo devuelve enlaces HLS', async () => {
+    const res = await get('/catalog/movie/hv_hls.json');
+    assert(res.body.metas.length >= 1);
+    assert(res.body.metas.every(meta => meta.id === 'tt15239678'));
   });
 
   await test('stream inexistente devuelve lista vacía', async () => {
@@ -145,6 +163,7 @@ async function run() {
     assert.strictEqual(res.raw.includes('supabase.co'), false);
     assert.strictEqual(typeof res.body.adminSecretConfigured, 'boolean');
     assert.strictEqual(res.body.database.titles, 5);
+    assert.deepStrictEqual(res.body.formats, ['mp4', 'hls']);
     assert.strictEqual(res.raw.includes('test-secret'), false);
   });
 
@@ -166,14 +185,28 @@ async function run() {
   await test('POST /api/admin/entries valida y guarda', async () => {
     const bad = await get('/api/admin/entries', {
       method: 'POST', headers: SECRET,
-      body: { kind: 'series', title: 'x', magnet: 'no-es-enlace', season: 1, episode: 1 }
+      body: { kind: 'series', title: 'x', url: 'no-es-enlace', season: 1, episode: 1 }
     });
     assert.strictEqual(bad.status, 400);
+
+    const magnet = await get('/api/admin/entries', {
+      method: 'POST', headers: SECRET,
+      body: { kind: 'movie', title: 'Torrent', url: 'magnet:?xt=urn:btih:' + 'a'.repeat(40) }
+    });
+    assert.strictEqual(magnet.status, 400);
+    assert.match(magnet.body.error, /MP4 o HLS/);
+
+    const webm = await get('/api/admin/entries', {
+      method: 'POST', headers: SECRET,
+      body: { kind: 'movie', title: 'Otra', url: 'https://cdn.ejemplo.com/peli.webm' }
+    });
+    assert.strictEqual(webm.status, 400);
+    assert.match(webm.body.error, /formato/);
 
     const ok = await get('/api/admin/entries', {
       method: 'POST', headers: SECRET,
       body: {
-        kind: 'series', title: 'Nueva Serie S01E01 1080p Latino', magnet: MAGNET_NEW,
+        kind: 'series', title: 'Nueva Serie S01E01 1080p Latino', url: URL_NEW,
         imdb_id: 'https://www.imdb.com/title/tt5555555/', season: 1, episode: 1,
         quality: '1080p', audio_lang: 'Latino', size: '1 GB', genres: 'Drama, Misterio'
       }
@@ -181,14 +214,17 @@ async function run() {
     assert.strictEqual(ok.status, 201);
     assert.strictEqual(ok.body.data.imdb_id, 'tt5555555');
     assert.strictEqual(ok.body.data.group_key, 'tt5555555');
+    assert.strictEqual(ok.body.data.format, 'mp4');
+    assert.strictEqual(ok.body.data.url, URL_NEW);
     assert.deepStrictEqual(ok.body.data.genres, ['Drama', 'Misterio']);
+    assert.strictEqual(ok.body.data.seeders, undefined);
   });
 
   await test('POST duplicado exacto devuelve 409', async () => {
     const res = await get('/api/admin/entries', {
       method: 'POST', headers: SECRET,
       body: {
-        kind: 'series', title: 'Nueva Serie S01E01 1080p Latino', magnet: MAGNET_NEW,
+        kind: 'series', title: 'Nueva Serie S01E01 1080p Latino', url: URL_NEW,
         imdb_id: 'tt5555555', season: 1, episode: 1, quality: '1080p', audio_lang: 'Latino'
       }
     });
@@ -196,9 +232,24 @@ async function run() {
     assert.match(res.body.error, /idéntica/);
   });
 
+  await test('se puede añadir una versión HLS del mismo episodio', async () => {
+    const res = await get('/api/admin/entries', {
+      method: 'POST', headers: SECRET,
+      body: {
+        kind: 'series', title: 'Nueva Serie S01E01 1080p Latino (HLS)', url: HLS_NEW,
+        imdb_id: 'tt5555555', season: 1, episode: 1, quality: '1080p', audio_lang: 'Castellano'
+      }
+    });
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(res.body.data.format, 'hls');
+    const stream = await get('/stream/series/tt5555555:1:1.json');
+    assert.strictEqual(stream.body.streams.length, 2);
+    assert(stream.body.streams.some(item => /m3u8/.test(item.url)));
+  });
+
   await test('la nueva entrada aparece en stream y meta', async () => {
     const stream = await get('/stream/series/tt5555555:1:1.json');
-    assert.strictEqual(stream.body.streams.length, 1);
+    assert.strictEqual(stream.body.streams.length, 2);
     const meta = await get('/meta/series/tt5555555.json');
     assert.strictEqual(meta.body.meta.id, 'tt5555555');
     assert.strictEqual(meta.body.meta.videos[0].id, 'tt5555555:1:1');
@@ -208,11 +259,11 @@ async function run() {
     const list = await get('/api/admin/entries?search=tt5555555', { headers: SECRET });
     const id = list.body.data.items[0].id;
     const res = await get(`/api/admin/entry?id=${id}`, {
-      method: 'PATCH', headers: SECRET, body: { audio_lang: 'Castellano', seeders: 42 }
+      method: 'PATCH', headers: SECRET, body: { audio_lang: 'Castellano', quality: '720p' }
     });
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.data.audio_lang, 'Castellano');
-    assert.strictEqual(res.body.data.seeders, 42);
+    assert.strictEqual(res.body.data.quality, '720p');
   });
 
   await test('PATCH inválido (episodio sin temporada) devuelve 400', async () => {
@@ -226,10 +277,11 @@ async function run() {
 
   await test('DELETE /api/admin/entries borra el registro', async () => {
     const list = await get('/api/admin/entries?search=tt5555555', { headers: SECRET });
-    const id = list.body.data.items[0].id;
-    const res = await get('/api/admin/entries', { method: 'DELETE', headers: SECRET, body: { ids: [id] } });
+    const ids = list.body.data.items.map(item => item.id);
+    assert(ids.length >= 1);
+    const res = await get('/api/admin/entries', { method: 'DELETE', headers: SECRET, body: { ids } });
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.deleted, 1);
+    assert.strictEqual(res.body.deleted, ids.length);
     const after = await get('/api/admin/entries?search=tt5555555', { headers: SECRET });
     assert.strictEqual(after.body.data.total, 0);
   });
@@ -238,7 +290,7 @@ async function run() {
   await test('POST /api/admin/catalogs crea un catálogo y aparece en el manifiesto', async () => {
     const res = await get('/api/admin/catalogs', {
       method: 'POST', headers: SECRET,
-      body: { id: 'hv_pruebas', name: 'Hydra · Pruebas', kind: 'movie', genre_options: 'Latino, 4K', position: 5 }
+      body: { id: 'hv_pruebas', name: 'Hydra · Pruebas', kind: 'movie', genre_options: 'Latino, 4K', position: 5, filter_format: 'mp4' }
     });
     assert.strictEqual(res.status, 201);
 
@@ -249,10 +301,20 @@ async function run() {
     assert.strictEqual(manifest.body.catalogs[0].id, 'hv_pruebas', 'no respeta la posición');
   });
 
-  await test('el catálogo nuevo sirve sus metas', async () => {
+  await test('el catálogo nuevo sirve sus metas y respeta filter_format', async () => {
     const res = await get('/catalog/movie/hv_pruebas.json');
     assert.strictEqual(res.body.metas.length, 1);
     assert.strictEqual(res.body.metas[0].id, 'tt15239678');
+    const patched = await get('/api/admin/catalogs?id=hv_pruebas', {
+      method: 'PATCH', headers: SECRET, body: { filter_format: 'hls' }
+    });
+    assert.strictEqual(patched.status, 200);
+    assert.strictEqual(patched.body.data.filter_format, 'hls');
+    const invalid = await get('/api/admin/catalogs?id=hv_pruebas', {
+      method: 'PATCH', headers: SECRET, body: { filter_format: 'mkv' }
+    });
+    assert.strictEqual(invalid.status, 400);
+    await get('/api/admin/catalogs?id=hv_pruebas', { method: 'PATCH', headers: SECRET, body: { filter_format: 'mp4' } });
   });
 
   await test('PATCH desactiva el catálogo y desaparece del manifiesto', async () => {

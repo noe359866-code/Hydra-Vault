@@ -88,6 +88,13 @@ async function main() {
     returns: DataType.bool,
     implementation: (value, pattern) => new RegExp(pattern).test(value)
   });
+  mem.public.registerOperator({
+    operator: '~*',
+    left: DataType.text,
+    right: DataType.text,
+    returns: DataType.bool,
+    implementation: (value, pattern) => new RegExp(pattern, 'i').test(value)
+  });
 
   // Simula el search_path de Supabase (public primero).
   const { Pool } = mem.adapters.createPg();
@@ -116,8 +123,8 @@ async function main() {
 
   await test('inserta una entrada y genera group_key desde IMDb', async () => {
     const result = await pool.query(`
-      insert into public.vault_entries (imdb_id, kind, title, magnet, season, episode, platform)
-      values ('tt0111161', 'series', 'Cadena Perpetua S01E01', 'magnet:?xt=urn:btih:${'a'.repeat(40)}', 1, 1, 'Torrent')
+      insert into public.vault_entries (imdb_id, kind, title, url, format, season, episode, platform)
+      values ('tt0111161', 'series', 'Cadena Perpetua S01E01', 'https://cdn.demo/cadena/s01e01.mp4', 'mp4', 1, 1, 'Hydra')
       returning id, group_key, is_pack, created_at, updated_at`);
     const row = result.rows[0];
     assert.strictEqual(row.group_key, 'tt0111161');
@@ -131,8 +138,8 @@ async function main() {
       counter += 1;
       const hash = `b${String(counter).padStart(39, '0')}`;
       const keys = Object.keys(values);
-      const columns = ['kind', 'title', 'magnet', ...keys].join(', ');
-      const placeholders = ["'anime'", `'Test'`, `'magnet:?xt=urn:btih:${hash}'`, ...keys.map((_, i) => `$${i + 1}`)].join(', ');
+      const columns = ['kind', 'title', 'url', 'format', ...keys].join(', ');
+      const placeholders = ["'anime'", `'Test'`, `'https://cdn.demo/${hash}.mp4'`, "'mp4'", ...keys.map((_, i) => `$${i + 1}`)].join(', ');
       return (await pool.query(
         `insert into public.vault_entries (${columns}) values (${placeholders}) returning group_key`,
         Object.values(values)
@@ -148,63 +155,83 @@ async function main() {
 
   await test('un grupo mixto prefiere IMDb sobre Kitsu', async () => {
     const result = await pool.query(`
-      insert into public.vault_entries (imdb_id, kitsu_id, kind, title, magnet, platform)
-      values ('tt9999999', '111', 'anime', 'Mixto', 'magnet:?xt=urn:btih:${'c'.repeat(40)}', 'Torrent')
+      insert into public.vault_entries (imdb_id, kitsu_id, kind, title, url, platform)
+      values ('tt9999999', '111', 'anime', 'Mixto', 'https://cdn.demo/mixto.mp4', 'Hydra')
       returning group_key`);
     assert.strictEqual(result.rows[0].group_key, 'tt9999999');
   });
 
   await test('rechaza películas con episodio', async () => {
     await assert.rejects(() => pool.query(`
-      insert into public.vault_entries (kind, title, magnet, season, episode)
-      values ('movie', 'Peli', 'magnet:?xt=urn:btih:${'d'.repeat(40)}', 1, 2)`), /vault_entries_shape/);
+      insert into public.vault_entries (kind, title, url, season, episode)
+      values ('movie', 'Peli', 'https://cdn.demo/peli.mp4', 1, 2)`), /vault_entries_shape/);
   });
 
   await test('rechaza series con episodio sin temporada', async () => {
     await assert.rejects(() => pool.query(`
-      insert into public.vault_entries (kind, title, magnet, episode)
-      values ('series', 'Serie', 'magnet:?xt=urn:btih:${'e'.repeat(40)}', 3)`), /vault_entries_shape/);
+      insert into public.vault_entries (kind, title, url, episode)
+      values ('series', 'Serie', 'https://cdn.demo/serie.mp4', 3)`), /vault_entries_shape/);
   });
 
   await test('acepta un pack de temporada (temporada sin episodio)', async () => {
     const result = await pool.query(`
-      insert into public.vault_entries (kind, title, magnet, season, is_pack)
-      values ('series', 'Serie T2 completa', 'magnet:?xt=urn:btih:${'f'.repeat(40)}', 2, true)
+      insert into public.vault_entries (kind, title, url, season, is_pack)
+      values ('series', 'Serie T2 completa', 'https://cdn.demo/serie-t2.mp4', 2, true)
       returning season, episode, is_pack`);
     assert.deepStrictEqual(result.rows[0], { season: 2, episode: null, is_pack: true });
   });
 
   await test('bloquea duplicados exactos (mismo enlace, episodio y versión)', async () => {
     await assert.rejects(() => pool.query(`
-      insert into public.vault_entries (imdb_id, kind, title, magnet, season, episode, quality, audio_lang, subtitles)
-      values ('tt0111161', 'series', 'Cadena Perpetua S01E01', 'magnet:?xt=urn:btih:${'a'.repeat(40)}', 1, 1, '1080p', 'Multi', 'Multi')`),
+      insert into public.vault_entries (imdb_id, kind, title, url, format, season, episode, quality, audio_lang, subtitles)
+      values ('tt0111161', 'series', 'Cadena Perpetua S01E01', 'https://cdn.demo/cadena/s01e01.mp4', 'mp4', 1, 1, '1080p', 'Multi', 'Multi')`),
     /duplicate|unique/i);
   });
 
   await test('permite versiones distintas del mismo episodio', async () => {
     const result = await pool.query(`
-      insert into public.vault_entries (imdb_id, kind, title, magnet, season, episode, quality, audio_lang, subtitles)
-      values ('tt0111161', 'series', 'Cadena Perpetua S01E01', 'magnet:?xt=urn:btih:${'a'.repeat(40)}', 1, 1, '1080p', 'Latino', 'Español')
+      insert into public.vault_entries (imdb_id, kind, title, url, format, season, episode, quality, audio_lang, subtitles)
+      values ('tt0111161', 'series', 'Cadena Perpetua S01E01', 'https://cdn.demo/cadena/s01e01.mp4', 'mp4', 1, 1, '1080p', 'Latino', 'Español')
       returning id, audio_lang`);
     assert.strictEqual(result.rows[0].audio_lang, 'Latino');
   });
 
   await test('rechaza un IMDb con formato inválido', async () => {
     await assert.rejects(() => pool.query(`
-      insert into public.vault_entries (imdb_id, kind, title, magnet)
-      values ('1234', 'movie', 'X', 'magnet:?xt=urn:btih:${'1'.repeat(40)}')`), /vault_entries_imdb_format/);
+      insert into public.vault_entries (imdb_id, kind, title, url)
+      values ('1234', 'movie', 'X', 'https://cdn.demo/x.mp4')`), /vault_entries_imdb_format/);
   });
 
   await test('rechaza custom_id con ":"', async () => {
     await assert.rejects(() => pool.query(`
-      insert into public.vault_entries (custom_id, kind, title, magnet)
-      values ('a:b', 'movie', 'X', 'magnet:?xt=urn:btih:${'2'.repeat(40)}')`), /vault_entries_custom_format/);
+      insert into public.vault_entries (custom_id, kind, title, url)
+      values ('a:b', 'movie', 'X', 'https://cdn.demo/x.mp4')`), /vault_entries_custom_format/);
   });
 
-  await test('rechaza seeders negativos', async () => {
+  await test('rechaza magnets y esquemas que no son http(s)', async () => {
     await assert.rejects(() => pool.query(`
-      insert into public.vault_entries (kind, title, magnet, seeders)
-      values ('movie', 'X', 'magnet:?xt=urn:btih:${'3'.repeat(40)}', -1)`), /check/i);
+      insert into public.vault_entries (kind, title, url)
+      values ('movie', 'X', 'magnet:?xt=urn:btih:${'3'.repeat(40)}')`), /vault_entries_url_scheme/);
+    await assert.rejects(() => pool.query(`
+      insert into public.vault_entries (kind, title, url)
+      values ('movie', 'X', 'ftp://servidor/peli.mp4')`), /vault_entries_url_scheme/);
+  });
+
+  await test('solo acepta format mp4 o hls', async () => {
+    await assert.rejects(() => pool.query(`
+      insert into public.vault_entries (kind, title, url, format)
+      values ('movie', 'X', 'https://cdn.demo/x.mp4', 'mkv')`), /check constraint/i);
+  });
+
+  await test('un HLS debe apuntar a un .m3u8', async () => {
+    await assert.rejects(() => pool.query(`
+      insert into public.vault_entries (kind, title, url, format)
+      values ('movie', 'X', 'https://cdn.demo/x.mp4', 'hls')`), /vault_entries_hls_hint/);
+    const ok = await pool.query(`
+      insert into public.vault_entries (kind, title, url, format)
+      values ('movie', 'En directo', 'https://cdn.demo/live/index.m3u8', 'hls')
+      returning format, url`);
+    assert.strictEqual(ok.rows[0].format, 'hls');
   });
 
   await test('created_at y updated_at existen con valor por defecto', async () => {
@@ -215,8 +242,9 @@ async function main() {
   });
 
   await test('los catálogos por defecto existen y son únicos', async () => {
-    const result = await pool.query('select id, kind, position from public.vault_catalogs order by position');
-    assert.deepStrictEqual(result.rows.map(row => row.id), ['hv_dramas', 'hv_anime', 'hv_movies', 'hv_series']);
+    const result = await pool.query('select id, kind, position, filter_format from public.vault_catalogs order by position');
+    assert.deepStrictEqual(result.rows.map(row => row.id), ['hv_dramas', 'hv_anime', 'hv_movies', 'hv_series', 'hv_hls']);
+    assert.strictEqual(result.rows[4].filter_format, 'hls');
     await assert.rejects(() => pool.query(`
       insert into public.vault_catalogs (id, name, kind) values ('hv_movies', 'Repetido', 'movie')`), /duplicate|unique/i);
   });
@@ -246,7 +274,7 @@ async function main() {
     assert(rows.rows.every(row => row.group_key && row.created_at));
     const columns = await pool.query(`
       select * from public.vault_catalog_items where group_key = 'tt0111161' limit 1`);
-    for (const column of ['title', 'imdb_id', 'audio_lang', 'seeders', 'genres']) {
+    for (const column of ['title', 'imdb_id', 'audio_lang', 'url', 'format', 'genres']) {
       assert(column in columns.rows[0], `falta la columna ${column} en la vista`);
     }
   });
@@ -255,7 +283,10 @@ async function main() {
     const entries = await pool.query('select count(*)::int as total from public.vault_entries');
     const catalogs = await pool.query('select count(*)::int as total from public.vault_catalogs where enabled');
     assert(entries.rows[0].total > 0);
-    assert.strictEqual(catalogs.rows[0].total, 4);
+    assert.strictEqual(catalogs.rows[0].total, 5);
+    const formats = await pool.query('select format, entries from public.vault_formats order by format');
+    assert.deepStrictEqual(formats.rows.map(row => row.format), ['hls', 'mp4']);
+    assert(formats.rows.every(row => row.entries > 0));
   });
 
   await test('se han omitido solo las partes no soportadas por pg-mem', async () => {

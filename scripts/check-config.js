@@ -17,7 +17,7 @@ function check(label, ok, detail = '', soft = false) {
 }
 
 async function main() {
-  console.log('\nHydra Vault 2 · comprobación de configuración\n');
+  console.log('\nHydra Vault 3 (MP4 + HLS) · comprobación de configuración\n');
 
   if (db.mode === 'memory') {
     check('SUPABASE_URL', Boolean(config.supabaseUrl), config.supabaseUrl || 'sin definir (modo memoria)', true);

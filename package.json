@@ -1,7 +1,7 @@
 {
   "name": "hydra-vault",
-  "version": "2.0.0",
-  "description": "Hydra Vault 2 - Addon de Stremio con panel de administración sobre Supabase (PostgreSQL): catálogos dinámicos, episodios, versiones y búsqueda.",
+  "version": "3.0.0",
+  "description": "Hydra Vault 3 - Addon de Stremio con enlaces MP4 y HLS, panel de administración y Supabase (PostgreSQL).",
   "main": "server.js",
   "engines": {
     "node": ">=18"
@@ -19,7 +19,8 @@
     "stremio-addon",
     "supabase",
     "postgresql",
-    "torrents",
+    "hls",
+    "mp4",
     "dramas",
     "anime",
     "vercel"

@@ -1,5 +1,5 @@
 /**
- * Capa de datos de Hydra Vault 2.
+ * Capa de datos de Hydra Vault 3.
  *
  * Dos implementaciones con la misma API:
  *   - supabase.js → PostgREST (producción)

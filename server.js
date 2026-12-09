@@ -7,7 +7,7 @@ const HOST = '0.0.0.0';
 const server = app.listen(PORT, HOST, () => {
   const line = '='.repeat(58);
   console.log(line);
-  console.log(`🚀 ${config.addon.name} v${config.addon.version}`);
+  console.log(`🚀 ${config.addon.name} v${config.addon.version} (solo MP4 y HLS)`);
   console.log(`🌐 Servidor:   http://localhost:${PORT}`);
   console.log(`📜 Manifest:   http://localhost:${PORT}/manifest.json`);
   console.log(`🛡️  Panel:      http://localhost:${PORT}/admin`);

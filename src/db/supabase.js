@@ -8,17 +8,25 @@
 const config = require('../config');
 const { RestClient, RestError } = require('../lib/rest');
 const { parseStremioId } = require('../lib/ids');
+const { detectFormat } = require('../lib/links');
 const { filterRowsForEpisode, normalizeEpisodeFields } = require('../lib/episodes');
 
 const ENTRY_COLUMNS = [
   'id', 'group_key', 'imdb_id', 'tmdb_id', 'kitsu_id', 'anilist_id', 'custom_id',
   'kind', 'title', 'original_title', 'year', 'season', 'episode', 'episode_title', 'is_pack',
   'platform', 'poster_url', 'background_url', 'description', 'genres',
-  'magnet', 'quality', 'audio_lang', 'subtitles', 'size', 'seeders', 'filename',
+  'url', 'format', 'quality', 'audio_lang', 'subtitles', 'size',
   'source', 'notes', 'created_at', 'updated_at'
 ].join(',');
 
 const DEMO_UNSAFE_MESSAGE = 'La base de datos no está inicializada. Ejecuta supabase/schema.sql en tu proyecto de Supabase.';
+
+/** Formato final: lo que diga la URL manda; si no, el formato declarado; por defecto mp4. */
+function resolveFormat(url, declared) {
+  const detected = detectFormat(url);
+  if (detected) return detected;
+  return declared === 'hls' ? 'hls' : 'mp4';
+}
 
 /** Valor para PostgREST entre comillas dobles: válido dentro de or=(...) y cs.{...}. */
 function quoteValue(value) {
@@ -138,6 +146,7 @@ class SupabaseRepo {
     if (catalog.filter_audio) filters.push(['audio_lang', `eq.${quoteValue(catalog.filter_audio)}`]);
     if (catalog.filter_quality) filters.push(['quality', `eq.${quoteValue(catalog.filter_quality)}`]);
     if (catalog.filter_genre) filters.push(['genres', `cs.{${quoteValue(catalog.filter_genre)}}`]);
+    if (catalog.filter_format) filters.push(['format', `eq.${catalog.filter_format}`]);
 
     if (genre && genre !== 'All') {
       const pattern = ilikePattern(genre);
@@ -167,7 +176,7 @@ class SupabaseRepo {
     if (kind) filters.push(['kind', `eq.${kind}`]);
     if (search && String(search).trim()) {
       const pattern = ilikePattern(search);
-      const clauses = ['title', 'original_title', 'episode_title', 'filename', 'custom_id', 'imdb_id', 'magnet']
+      const clauses = ['title', 'original_title', 'episode_title', 'custom_id', 'imdb_id', 'url']
         .map(column => `${column}.ilike.${pattern}`);
       filters.push(['or', `(${clauses.join(',')})`]);
     }
@@ -210,7 +219,7 @@ class SupabaseRepo {
     const result = await run(this.rest.select('vault_entries', {
       columns: ENTRY_COLUMNS,
       filters: [['or', `(${clauses.join(',')})`]],
-      order: 'season.asc.nullsfirst,episode.asc.nullslast,seeders.desc',
+      order: 'season.asc.nullsfirst,episode.asc.nullslast,created_at.desc',
       limit: 400
     }));
 
@@ -262,22 +271,21 @@ class SupabaseRepo {
       episode,
       episode_title: episode === null ? null : (input.episode_title || null),
       is_pack: isPack,
-      platform: input.platform || 'Torrent',
+      platform: input.platform || 'Hydra',
       poster_url: input.poster_url || null,
       background_url: input.background_url || null,
       description: input.description || null,
       genres: Array.isArray(input.genres) ? input.genres : [],
-      magnet: input.magnet,
+      url: input.url,
+      format: resolveFormat(input.url, input.format),
       quality: input.quality || '1080p',
       audio_lang: input.audio_lang || 'Multi',
       subtitles: input.subtitles || 'Multi',
       size: input.size || 'N/D',
-      seeders: Number.isInteger(input.seeders) ? input.seeders : (parseInt(input.seeders, 10) || 0),
-      filename: input.filename || null,
       source: input.source || 'manual',
       notes: input.notes || null
     };
-    const result = await run(this.rest.insert('vault_entries', payload, { onConflict: 'magnet' }));
+    const result = await run(this.rest.insert('vault_entries', payload, { onConflict: 'url' }));
     return (result.data || [])[0] || null;
   }
 
@@ -329,10 +337,12 @@ class SupabaseRepo {
       countFor([['kind', 'eq.drama']]),
       this.listCatalogs({ enabledOnly: true }).then(list => list.length).catch(() => 0)
     ]);
+    const [mp4, hls] = await Promise.all([countFor([['format', 'eq.mp4']]), countFor([['format', 'eq.hls']])]);
     return {
       entries,
       titles: null,
       byKind: { movie: movies, series, anime, drama: dramas },
+      byFormat: { mp4, hls },
       catalogs
     };
   }

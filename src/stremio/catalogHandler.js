@@ -33,17 +33,19 @@ function parseExtra(req) {
 function genreList(row) {
   const values = [
     row.platform,
+    row.format === 'hls' ? 'HLS' : 'MP4',
     row.audio_lang,
     row.quality,
     ...(row.genres || [])
   ].filter(Boolean);
-  return [...new Set(values)].slice(0, 6);
+  return [...new Set(values)].slice(0, 7);
 }
 
 function toMeta(row) {
   const title = cleanShowName(row.title, row.kind);
   const parts = [
     row.platform ? `Plataforma: ${row.platform}` : null,
+    row.format ? `Formato: ${row.format === 'hls' ? 'HLS (.m3u8)' : 'MP4'}` : null,
     row.year ? `Año: ${row.year}` : null,
     row.quality ? `Calidad: ${row.quality}` : null,
     row.audio_lang ? `Audio: ${row.audio_lang}` : null,
